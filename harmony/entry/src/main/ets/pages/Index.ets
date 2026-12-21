@@ -1,64 +1,254 @@
-import { http } from '@kit.NetworkKit';
+import { CampusApi, DEFAULT_HOST } from '../services/CampusApi'
+import { Account, Registration, Session, TaskSummary } from '../services/Contract'
+import { FakeCampusApi } from '../services/FakeCampusApi'
 
-interface Reply {
-  message: string;
-  trace: string;
-  mode: string;
-  count: number;
-}
+const INK: string = '#152F39'
+const MUTED: string = '#506A73'
+const TEAL: string = '#006D64'
 
 @Entry
 @Component
 struct Index {
-  @State text: string = '帮我找一个今晚顺路取快递的人';
-  @State result: string = '正在检查本机连接…';
-  @State status: string = '连接中';
-  @State busy: boolean = false;
+  @State host: string = DEFAULT_HOST
+  @State v1: boolean = false
+  @State studentId: string = ''
+  @State password: string = ''
+  @State nickname: string = ''
+  @State college: string = ''
+  @State campus: string = ''
+  @State year: string = ''
+  @State gender: string = ''
+  @State registerMode: boolean = false
+  @State configure: boolean = false
+  @State preview: boolean = false
+  @State busy: boolean = false
+  @State info: string = ''
+  @State problem: string = ''
+  @State userId: number = 0
+  @State nameLabel: string = ''
+  @State tab: number = 0
+  @State tasks: TaskSummary[] = []
+  private sessionToken: string = ''
+  private epoch: number = 0
 
-  aboutToAppear(): void {
-    this.query(false);
+  private reset(): void {
+    this.epoch++
+    this.userId = 0
+    this.nameLabel = ''
+    this.sessionToken = ''
+    this.studentId = ''
+    this.password = ''
+    this.nickname = ''
+    this.year = ''
+    this.gender = ''
+    this.college = ''
+    this.campus = ''
+    this.tasks = []
+    this.tab = 0
+    this.preview = false
+    this.registerMode = false
+    this.configure = false
+    this.busy = false
+    this.problem = ''
+    this.info = ''
   }
 
-  async query(send: boolean): Promise<void> {
-    if (this.busy || (send && !this.text.trim())) return;
-    this.busy = true;
-    const client = http.createHttp();
+  private enter(user: Session): void {
+    this.password = ''
+    this.nameLabel = user.nickname
+    this.userId = user.userId
+    this.sessionToken = user.token
+    this.info = ''
+    this.problem = ''
+    this.configure = false
+  }
+
+  private async run(action: string): Promise<void> {
+    if (this.busy) return
+    const ticket = this.epoch
+    this.busy = true
+    this.problem = ''
+    this.info = ''
     try {
-      const options: http.HttpRequestOptions = {
-        method: send ? http.RequestMethod.POST : http.RequestMethod.GET,
-        header: { 'Content-Type': 'application/json' },
-        connectTimeout: 5000, readTimeout: 25000, usingCache: false
-      };
-      if (send) options.extraData = JSON.stringify({ text: this.text.trim() });
-      const response = await client.request('http://127.0.0.1:13000/api/campus/' + (send ? 'ask' : 'status'), options);
-      if (response.responseCode !== 200) throw new Error('HTTP ' + response.responseCode);
-      const reply: Reply = JSON.parse(response.result as string) as Reply;
-      this.status = '已连接   /   MySQL   /   ' + reply.count + ' 条跑腿需求';
-      this.result = reply.message + '\n\n' + reply.mode + '   ·   ' + reply.trace;
+      const api = new CampusApi(this.host)
+      if (action === 'ping') {
+        await api.ping()
+        if (ticket === this.epoch) this.info = '服务已响应 · HTTP 200'
+        return
+      }
+      if (action === 'auth') {
+        if (!/^\d{9}$/.test(this.studentId) || this.password.length < 6) {
+          throw new Error('请填写 9 位学号和至少 6 位密码')
+        }
+        if (this.registerMode) {
+          if (!this.nickname.trim() || !this.college.trim() || !this.campus.trim() ||
+            !/^\d{4}$/.test(this.year) || !this.gender) {
+            throw new Error('请补全个人信息，入学年份为四位数字')
+          }
+          const form: Registration = {
+            studentId: this.studentId, password: this.password, nickname: this.nickname.trim(),
+            college: this.college.trim(), campus: this.campus.trim(),
+            enrollmentYear: Number(this.year), gender: this.gender
+          }
+          await api.register(form)
+          if (ticket !== this.epoch) return
+          this.registerMode = false
+          this.password = ''
+          this.info = '注册成功，请重新输入密码登录'
+          return
+        }
+        const credentials: Account = { studentId: this.studentId, password: this.password }
+        const user = await api.login(credentials)
+        if (ticket !== this.epoch) return
+        this.enter(user)
+      }
+      const items = await api.tasks(this.sessionToken, this.v1)
+      if (ticket === this.epoch) this.tasks = items
     } catch (err) {
-      this.status = '连接失败';
-      this.result = '请检查后端及 HDC 端口映射，再点击重试。' + JSON.stringify(err);
+      if (ticket !== this.epoch) return
+      const message = (err as Error).message ?? ''
+      if (message.startsWith('HTTP 401') && this.userId > 0) this.reset()
+      this.problem = message.startsWith('HTTP ') || /[\u4e00-\u9fff]/.test(message) ?
+        message : '服务不可达，请检查地址、后端及 HDC 端口映射'
     } finally {
-      client.destroy();
-      this.busy = false;
+      if (ticket === this.epoch) this.busy = false
+    }
+  }
+
+  @Builder
+  field(label: string, value: string, change: (value: string) => void, type: InputType) {
+    TextInput({ placeholder: label, text: value }).type(type)
+      .backgroundColor('#F1F5F6').fontColor(INK).placeholderColor(MUTED)
+      .height(48).borderRadius(12).onChange(change).enabled(!this.busy)
+  }
+
+  @Builder
+  notice() {
+    if (this.problem || this.info) {
+      Text(this.problem || this.info).fontSize(14).fontColor(this.problem ? '#A33224' : TEAL).width('100%')
+    }
+  }
+
+  @Builder
+  account() {
+    Column({ space: 14 }) {
+      Text(this.registerMode ? '创建测试账号' : '登录校园互助').fontSize(24).fontWeight(FontWeight.Bold).fontColor(INK)
+        .width('100%')
+      Text('联调环境，请仅使用虚构测试资料').fontSize(14).fontColor(MUTED).width('100%')
+      this.field('学号 · 9 位数字', this.studentId, (v: string) => { this.studentId = v }, InputType.Number)
+      this.field('密码 · 至少 6 位', this.password, (v: string) => { this.password = v }, InputType.Password)
+      if (this.registerMode) {
+        this.field('昵称', this.nickname, (v: string) => { this.nickname = v }, InputType.Normal)
+        this.field('学院', this.college, (v: string) => { this.college = v }, InputType.Normal)
+        this.field('校区', this.campus, (v: string) => { this.campus = v }, InputType.Normal)
+        this.field('入学年份 · 四位数字', this.year, (v: string) => { this.year = v }, InputType.Number)
+        Row({ space: 10 }) {
+          Text('性别').fontColor(MUTED)
+          ForEach(['男', '女'], (item: string) => {
+            Button(item).backgroundColor(this.gender === item ? TEAL : '#E6EEEF')
+              .fontColor(this.gender === item ? Color.White : INK).enabled(!this.busy)
+              .onClick(() => { this.gender = item })
+          })
+        }.width('100%')
+      }
+      this.notice()
+      Button(this.busy ? '请求中…' : (this.registerMode ? '注册' : '登录'))
+        .backgroundColor(TEAL).width('100%').height(48).enabled(!this.busy)
+        .onClick(() => { this.run('auth') })
+      Button(this.registerMode ? '返回登录' : '注册新账号').backgroundColor(Color.Transparent)
+        .fontColor(TEAL).enabled(!this.busy).onClick(() => {
+          this.registerMode = !this.registerMode
+          this.password = ''
+          this.problem = ''
+          this.info = ''
+        })
+    }.padding(22).backgroundColor(Color.White).borderRadius(22).width('100%')
+    Row() {
+      Button(this.configure ? '收起设置' : '服务设置').backgroundColor(Color.Transparent)
+        .fontColor(MUTED).onClick(() => { this.configure = !this.configure })
+      Blank()
+      Button('预览模拟数据').backgroundColor(Color.Transparent).fontColor(TEAL)
+        .enabled(!this.busy).onClick(() => {
+          this.reset()
+          this.preview = true
+          this.enter(FakeCampusApi.profile())
+          this.tasks = FakeCampusApi.tasks()
+        })
+    }.width('100%')
+    if (this.configure) {
+      Column({ space: 12 }) {
+        Text('教师版服务地址 · 不含 /api').fontColor(MUTED).fontSize(14).width('100%')
+        this.field('http://主机:端口', this.host, (v: string) => {
+          this.host = v
+          this.info = ''
+          this.problem = ''
+          this.password = ''
+        }, InputType.Normal)
+        Row() {
+          Text('启用 v1 广场').fontColor(INK)
+          Blank()
+          Toggle({ type: ToggleType.Switch, isOn: this.v1 }).enabled(!this.busy)
+            .selectedColor(TEAL).onChange((on: boolean) => { this.v1 = on })
+        }.width('100%')
+        Button('检查连接 /api/ping').width('100%').backgroundColor(INK)
+          .enabled(!this.busy).onClick(() => { this.run('ping') })
+      }.backgroundColor(Color.White).padding(18).borderRadius(18)
+    }
+  }
+
+  @Builder
+  workspace() {
+    Row() {
+      Button('任务广场').backgroundColor(this.tab === 0 ? TEAL : Color.Transparent)
+        .fontColor(this.tab === 0 ? Color.White : MUTED).onClick(() => { this.tab = 0 })
+      Button('个人').backgroundColor(this.tab === 1 ? TEAL : Color.Transparent)
+        .fontColor(this.tab === 1 ? Color.White : MUTED).onClick(() => { this.tab = 1 })
+      Blank()
+      Button(this.preview ? '退出预览' : '退出登录').backgroundColor(Color.Transparent).fontColor(MUTED)
+        .onClick(() => { this.reset() })
+    }.width('100%')
+    if (this.tab === 1) {
+      Column({ space: 12 }) {
+        Text(this.nameLabel).fontSize(24).fontWeight(FontWeight.Bold).fontColor(INK)
+        Text('用户 ID  ' + this.userId).fontColor(TEAL)
+        Text(this.preview ? '模拟账号' : this.host).fontColor(MUTED).fontSize(14)
+      }.width('100%').padding(26).backgroundColor(Color.White).borderRadius(18)
+    } else {
+      Row() {
+        Text(this.preview ? '模拟数据' : (this.v1 ? 'v1 广场' : '教师版广场'))
+          .fontColor(MUTED).fontSize(14)
+        Blank()
+        if (!this.preview) {
+          Button(this.busy ? '同步中…' : '刷新').enabled(!this.busy)
+            .fontColor(TEAL).backgroundColor(Color.Transparent).onClick(() => { this.run('refresh') })
+        }
+      }.width('100%')
+      this.notice()
+      if (!this.busy && !this.problem && this.tasks.length === 0) {
+        Text('还没有公开需求').padding(36).fontColor(MUTED)
+      }
+      ForEach(this.tasks, (task: TaskSummary) => {
+        Column({ space: 10 }) {
+          Text(task.title).fontSize(18).fontWeight(FontWeight.Medium).fontColor(INK)
+          Text('任务 #' + task.taskId + '   ·   ' + task.phase).fontColor(MUTED).fontSize(13)
+        }.alignItems(HorizontalAlign.Start).width('100%').padding(20)
+          .borderRadius(18).backgroundColor(Color.White)
+      }, (task: TaskSummary) => JSON.stringify(task))
     }
   }
 
   build() {
     Scroll() {
-      Column({space: 18}) {
-        Text('CampusHub').fontSize(32).fontWeight(FontWeight.Bold).fontColor('#143F42')
-        Text(this.status).fontColor('#126C64').fontSize(14)
-        Text('今天需要什么帮助？').fontSize(21).fontWeight(FontWeight.Medium).margin({top:24}).fontColor('#163436')
-        TextArea({text:this.text}).backgroundColor('#FFFFFF').fontColor('#173432').height(118).padding(16)
-          .maxLength(240).onChange((v:string) => { this.text = v })
-        Text('内容将发送至云端模型，请勿填写取件码或联系方式。').fontSize(13).fontColor('#506963')
-        Button(this.busy ? '请稍候…' : '发送').width('100%').height(48).backgroundColor('#006C60')
-          .id('sendCampus').enabled(!this.busy).onClick(() => { this.query(true) })
-        Text(this.result).fontSize(16).lineHeight(25).width('100%').padding(18).fontColor('#153D3A').backgroundColor('#E0F2EA').borderRadius(16)
-        Button('重新检查连接').fontColor('#126C64').backgroundColor(Color.Transparent)
-          .enabled(!this.busy).onClick(() => { this.query(false) })
-      }.width('100%').padding(24).alignItems(HorizontalAlign.Start)
-    }.align(Alignment.Top).width('100%').height('100%').backgroundColor('#F3F7F6')
+      Column({ space: 14 }) {
+        Text('CampusHub').fontSize(34).fontWeight(FontWeight.Bold).fontColor(INK).width('100%')
+        Text(this.preview ? '校园互助   /   模拟数据' : '校园互助   /   快递代取')
+          .fontSize(15).fontColor(TEAL).width('100%').margin({ bottom: 12 })
+        if (this.userId === 0) {
+          this.account()
+        } else {
+          this.workspace()
+        }
+      }.width('100%').constraintSize({ maxWidth: 560 }).padding({ left: 22, right: 22, top: 52, bottom: 44 })
+    }.align(Alignment.Top).width('100%').height('100%').backgroundColor('#EFF5F3')
   }
 }
