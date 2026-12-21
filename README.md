@@ -1,5 +1,7 @@
 # CampusHub AI
 
+先看 [开发工具与环境验收](docs/ENVIRONMENT.md)。两人使用 Git，A 配置 Node.js 和 MySQL，B 配置 DevEco Studio、API 26 SDK 与测试设备。
+
 两人合作的鸿蒙校园互助项目。本周只打通快递代取。用户描述需求，系统追问、展示可修改卡片，用户确认发布。接单人响应后，发布者再确认才建单。最后双方沟通、完成、评价。
 
 ## 第一次打开

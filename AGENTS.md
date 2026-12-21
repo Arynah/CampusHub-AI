@@ -1,5 +1,7 @@
 # CampusHub AI 协作规则
 
+先看 [开发工具与环境验收](docs/ENVIRONMENT.md)。两人使用 Git，A 配置 Node.js 和 MySQL，B 配置 DevEco Studio、API 26 SDK 与测试设备。
+
 ## 开始前
 
 从本目录确定 Git 根。读取 README.md、docs/management/PROGRESS.md、BOARD.md 和当前角色的 A.md 或 B.md。执行 git status -sb、git branch --show-current、git log -3 --oneline。若工作区有别人的改动，保留它们，只暂存这次负责的路径。不按教师历史文档重新初始化项目。

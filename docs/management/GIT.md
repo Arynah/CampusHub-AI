@@ -1,5 +1,7 @@
 # CampusHub AI 两人 Git 操作手册
 
+先看 [开发工具与环境验收](../ENVIRONMENT.md)。两人使用 Git，A 配置 Node.js 和 MySQL，B 配置 DevEco Studio、API 26 SDK 与测试设备。
+
 本机仓库为 C:\HarmonyCourse\workspace\CampusHub-AI。已执行 git init、导入、提交、建分支和标签。**不要再运行 git init、复制旧 .git 或把压缩包提交给服务器。** 仓库尚未关联远端。示例使用 PowerShell，每一步成功再继续。
 
 ## 1. A 负责首次发布
@@ -14,7 +16,7 @@ git status -sb
 git branch -avv
 git log --oneline --decorate --all -5
 git remote -v
-git diff --stat teacher-baseline team-start
+git diff --stat teacher-baseline main
 $url = Read-Host '粘贴新建空白私有仓库的 HTTPS 地址'
 git ls-remote $url
 ```
@@ -25,7 +27,7 @@ git ls-remote $url
 git remote add origin $url
 git push -u origin main
 git push -u origin dev
-git push origin teacher-baseline team-start
+git push origin teacher-baseline team-start env-ready
 git ls-remote --heads --tags origin
 ```
 
@@ -45,7 +47,7 @@ git rev-parse --short HEAD
 python scripts/check.py
 ```
 
-若本地已有 dev，使用 git switch dev。A 与 B 核对相同 HEAD 和 team-start 标签。仅第一次初始化需要克隆，后续在自己的副本工作。没有网络时可将命令中的 $url 换成 Git bundle 的绝对路径；要推送前先用 git remote -v 确认 origin 指向文件，再用 git remote set-url origin 加入实际 GitLab 地址。
+若本地已有 dev，使用 git switch dev。A 与 B 核对相同 HEAD 和 env-ready 标签。仅第一次初始化需要克隆，后续在自己的副本工作。没有网络时用 git clone -b main "本地交接包完整路径.bundle" CampusHub-AI，再按上面步骤切换 dev；要推送前先用 git remote -v 确认 origin 指向文件，再用 git remote set-url origin 加入实际 GitLab 地址。
 
 ## 3. 每人从 dev 单独开一个短分支
 
@@ -113,8 +115,8 @@ git pull --ff-only origin dev
 
 ```powershell
 git diff --stat teacher-baseline HEAD
-git diff --stat team-start HEAD
-git shortlog -sn team-start..HEAD
+git diff --stat env-ready HEAD
+git shortlog -sn env-ready..HEAD
 git log --oneline --graph --decorate -15
 ```
 

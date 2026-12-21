@@ -5,7 +5,7 @@ root = Path(__file__).resolve().parents[1]
 def read(name):
     return (root / name).read_text(encoding='utf-8-sig')
 for name in ['backend/src/services/task.service.js','frontend/src/views/TaskDetail.vue',
-             'harmony/entry/src/main/ets/pages/Index.ets','AGENTS.md','docs/management/GIT.md']:
+             'harmony/entry/src/main/ets/pages/Index.ets','AGENTS.md','docs/management/GIT.md','docs/ENVIRONMENT.md']:
     if not (root/name).is_file(): raise SystemExit('Missing '+name)
 protocol = read('shared/contracts/v1/README.md')
 if json.loads(protocol.split('```json')[1].split('```')[0]) != json.loads(read('shared/examples/draft.json')):
