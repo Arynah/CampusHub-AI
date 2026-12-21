@@ -4,7 +4,7 @@ const { generateToken } = require('../middleware/auth');
 
 /**
  * 认证服务
- * 负责学校身份认证、登录、JWT 生成
+ * 负责本地账号登录和 JWT 生成
  */
 const AuthService = {
 
@@ -17,6 +17,11 @@ const AuthService = {
   async login(studentId, password) {
     if (!studentId || !password) {
       throw Object.assign(new Error('学号和密码不能为空'), { statusCode: 400 });
+    }
+
+    if (typeof studentId !== 'string' || !/^\d{9}$/.test(studentId) ||
+        studentId === '000000000' || typeof password !== 'string') {
+      throw Object.assign(new Error('学号或密码格式错误'), { statusCode: 400 });
     }
 
     // 查找用户

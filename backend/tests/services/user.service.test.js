@@ -11,7 +11,7 @@ describe('UserService.register', () => {
     chain([], { insertId: 1 });
     const r = await UserService.register({
       studentId: '241880001', password: '123456',
-      college: '计算机学院', campus: '仙林校区', enrollmentYear: 2024,
+      gender: '女', college: '计算机学院', campus: '仙林校区', enrollmentYear: 2024,
     });
     expect(r.userId).toBe(1);
     expect(r.nickname).toMatch(/^同学\d{4}$/);
@@ -21,7 +21,7 @@ describe('UserService.register', () => {
     chain([], { insertId: 2 });
     const r = await UserService.register({
       studentId: '241880002', password: '123456',
-      nickname: '小明', college: '软件学院', campus: '鼓楼', enrollmentYear: 2023,
+      nickname: '小明', gender: '女', college: '软件学院', campus: '鼓楼', enrollmentYear: 2023,
     });
     expect(r.nickname).toBe('小明');
   });
@@ -29,14 +29,14 @@ describe('UserService.register', () => {
   test('学号非9位', async () => {
     await expect(UserService.register({
       studentId: '12345678', password: '123456',
-      college: 'CS', campus: 'A', enrollmentYear: 2024,
+      gender: '女', college: 'CS', campus: 'A', enrollmentYear: 2024,
     })).rejects.toThrow('9位');
   });
 
   test('密码不足6位', async () => {
     await expect(UserService.register({
       studentId: '241880001', password: '12',
-      college: 'CS', campus: 'A', enrollmentYear: 2024,
+      gender: '女', college: 'CS', campus: 'A', enrollmentYear: 2024,
     })).rejects.toThrow('6位');
   });
 
@@ -44,21 +44,27 @@ describe('UserService.register', () => {
     chain([{ user_id: 1 }]);
     await expect(UserService.register({
       studentId: '241880001', password: '123456',
-      college: 'CS', campus: 'A', enrollmentYear: 2024,
+      gender: '女', college: 'CS', campus: 'A', enrollmentYear: 2024,
     })).rejects.toMatchObject({ statusCode: 409 });
   });
 });
 
-describe('UserService.verifyIdentity', () => {
-  beforeEach(() => reset());
-  test('认证成功', async () => {
-    chain([{ user_id: 1 }], []);
-    const r = await UserService.verifyIdentity('241880001', 'schoolPwd');
-    expect(r.verified).toBe(true);
+describe('注册即本地认证', () => {
+  beforeEach(reset);
+  const form = { studentId: '241880001', password: '123456', gender: '女',
+    college: 'CS', campus: 'A', enrollmentYear: 2024 };
+  test('注册时服务端设置认证状态，忽略自报管理员身份', async () => {
+    chain([], { insertId: 1 });
+    await UserService.register({ ...form, role: 'ADMIN' });
+    const params = require('../../src/config/db')._getPool().execute.mock.calls[1][1];
+    expect(params.slice(-3)).toEqual(['VERIFIED', 'USER', 'ACTIVE']);
   });
-  test('认证失败', async () => {
-    await expect(UserService.verifyIdentity('000000000', 'xxx'))
-      .rejects.toMatchObject({ statusCode: 401 });
+  test('全零学号拒绝认证', async () => {
+    await expect(UserService.register({ ...form, studentId: '000000000' }))
+      .rejects.toMatchObject({ statusCode: 400 });
+  });
+  test('缺少性别拒绝注册', async () => {
+    await expect(UserService.register({ ...form, gender: null })).rejects.toThrow('性别');
   });
 });
 
@@ -73,5 +79,8 @@ describe('UserService.getProfile', () => {
       create_time: '2026-06-01', avatar: null }]);
     const u = await UserService.getProfile(1);
     expect(u.nickname).toBe('Tom');
+    expect(u).not.toHaveProperty('studentId');
+    expect(u).not.toHaveProperty('dormitory');
+    expect(u).not.toHaveProperty('contact');
   });
 });

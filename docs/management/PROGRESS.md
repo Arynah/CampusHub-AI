@@ -1,6 +1,6 @@
 # 项目进度与接管基线
 
-当前进度：框架已建，D1 真实联调待开始。教师版标签 teacher-baseline，团队起点标签 team-start。下表为本机接管时的检查结果。
+D1 成员 A 后端自测通过，待 B 核对设备和样例。教师版标签 teacher-baseline，团队起点标签 team-start。下表为本机接管时的检查结果。
 
 | 组件 | 结果 | 后续 |
 |---|---|---|
@@ -10,11 +10,17 @@
 | ArkTS | API 26 本机构建成功，未签名 | B 接入新协议并实机验证 |
 | 真实新库、AI、SSE、双端 | 未执行 | 见看板 D1–D6 |
 
-### BASE-01 后端原有失败
+### 2026-12-21 · A · feat/backend-ENV-01
+
+- ENV-01 待联调。独立 MySQL 33106、开发和测试库、3100 回环监听、真实登录和鉴权列表均已验证。测试库保留 P/H/X 和一条 OPEN 任务，复跑 18 次 HTTP 请求均符合预期，写入回滚验证通过。[操作与样例](../agent/day1.md)
+- BASE-01 本地修复。原 15 项失败已逐项定位，按现行账号能力迁移 6 项。backend 中 npm test -- --runInBand 为 68 通过、0 失败。[测试记录与风险](../agent/baseline.md)
+- API-01 等 B 核对 public/mine、401、样例与设备映射。T05 部分覆盖，无完整 T 项结论。下一步 AI-01、AI-02。
+
+### BASE-01 后端原有失败（接管时）
 
 - auth 4 项和 user 2 项调用 verifySchoolIdentity、resetPassword、verifyIdentity 等缺失方法。先核对现行需求，再迁移旧测试或恢复能力。
 - user 另 3 项注册样例缺性别等，task 3 项包含缺取货点和模拟返回顺序不匹配，order 3 项的事务模拟缺 cnt 或返回结构错误。先固化原结果，再补充有效夹具与失败路径，不跳过测试。
-- GitHub Actions 的 backend 检查会如实报告上述失败，不能把基线红灯视为新代码通过。依赖安装另提示旧版 Multer 等需评估，部署前单独安排升级与回归。
+- 上述为历史结果，本次未运行远端 GitHub Actions。依赖安装另提示旧版 Multer 等需评估，部署前单独安排升级与回归。
 
 ### 更新格式
 

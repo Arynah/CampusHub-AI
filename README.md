@@ -33,4 +33,4 @@
 
 在 backend 中先执行 `npm ci --ignore-scripts` 和 `npm test -- --runInBand`，按接管记录区分既有失败。frontend 中执行 `npm ci --ignore-scripts` 和 `npm run build`。两个目录分别安装，不在根目录运行 npm install。
 
-运行 API 前阅读 infra/README.md。禁止直接执行原 init-v2.sql，它会在 campushub 库删表。使用独立库后，进入 backend 配置本机 .env 再 npm start。GET /api/ping 只能证明服务响应，不能证明真实登录、数据库或 v1 联调成功。
+运行 API 前阅读 infra/README.md。禁止直接执行原 init-v2.sql，它会在 campushub 库删表。首次按独立库说明生成本机配置。进入 backend 运行 npm start 或用 npm run start:test [联调](docs/agent/day1.md)。GET /api/ping 只能证明服务响应，不能证明真实登录、数据库或 v1 联调成功。
