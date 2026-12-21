@@ -6,7 +6,7 @@
 
 | 用途 | 使用人 | 工具与本机参考版本 | 怎样判断已就绪 |
 |---|---|---|---|
-| 版本协作 | A、B | [Git](https://git-scm.com/downloads) 2.55，学校 GitLab 账号、文本编辑器 | 能克隆私有项目并看到 dev；git config user.name 和 user.email 是自己的身份 |
+| 版本协作 | A、B | [Git](https://git-scm.com/downloads) 2.55，GitHub 账号及私有仓库访问权限、文本编辑器 | 能克隆私有项目并看到 dev；git config user.name 和 user.email 是自己的身份 |
 | 仓库检查与导出任务书 | A、B | [Python](https://www.python.org/downloads/) 3.10+，本机 3.14.6，仅标准库 | 根目录执行 python scripts/check.py 和 python scripts/export-tasks.py |
 | 后端或 Vue 参考端 | A，需本机运行服务的 B | [Node.js](https://nodejs.org/zh-cn/download) 24.18.0 与 npm 11.16.0 | node -v 和 npm -v 正常；在各自目录按锁文件安装 |
 | 数据库联调 | A 或独立部署者 | [MySQL Community Server](https://dev.mysql.com/downloads/mysql/) 8.4，本机 8.4.10，需客户端或管理工具 | 能用独立账号查询 SELECT DATABASE(), VERSION() 并确认新库名 |
@@ -14,7 +14,7 @@
 | 设备测试 | B 牵头，A 配合 | Device Manager 手机和平板镜像，虚拟化支持；真机需兼容系统、开发者账号、本人调试签名与授权 | hdc list targets 识别设备，应用能启动并访问指定后端 |
 | 云端模型 | A | 课程网关或获授权的模型服务凭证 | 后端真实请求有返回，关掉密钥后规则流程可用。当前属于 AI-01 验收目标 |
 
-编辑器可以用 VS Code 或其他工具。Git 图形客户端、Docker Desktop、Redis、Apifox、独立 JDK 和本地 GPU 训练环境均不作为当前 Node.js 加鸿蒙工程的统一安装前提。IDE 的 Node 与业务 Node 分开管理，使用 IDE 配套构建环境。教师 CI 的镜像为 node:20，本机用 Node 24，若结果不同应同时标明两边版本。
+编辑器可以用 VS Code 或其他工具。Git 图形客户端、Docker Desktop、Redis、Apifox、独立 JDK 和本地 GPU 训练环境均不作为当前 Node.js 加鸿蒙工程的统一安装前提。IDE 的 Node 与业务 Node 分开管理，使用 IDE 配套构建环境。GitHub Actions 与本机均用 Node 24，若结果不同应同时标明两边版本。
 
 ## 所有人先验收仓库
 
