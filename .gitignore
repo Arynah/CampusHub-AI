@@ -54,3 +54,31 @@ docker-compose.override.yml
 
 logs/
 *.log
+
+# CampusHub AI
+*.pem
+*.key
+*.p12
+*.p7b
+*.jks
+*.cer
+*.hap
+*.app
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.onnx
+*.ckpt
+**/.venv/
+**/__pycache__/
+backend/uploads/
+infra/data/
+model/datasets/*
+!model/datasets/.gitkeep
+!model/datasets/README.md
+model/checkpoints/
+model/outputs/
+model/**/checkpoint-*/
+model/**/runs/
+artifacts/

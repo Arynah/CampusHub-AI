@@ -1,3 +1,28 @@
-# SEC-II-2026 大作业交付物仓库
-## 各阶段交付物提交时间
-1. P0, P1最晚于2026年4月22日晚上23:59分提交
+# CampusHub AI
+
+两人合作的鸿蒙校园互助项目。本周只打通快递代取。用户描述需求，系统追问、展示可修改卡片，用户确认发布。接单人响应后，发布者再确认才建单。最后双方沟通、完成、评价。
+
+## 第一次打开
+
+1. 阅读 [团队分工](docs/management/TEAM.md) 和 [接管记录](docs/management/PROGRESS.md)。教师版来自 sec-ii-2026 3，标签 teacher-baseline。保留的原文档位于 docs 下的 p0、P1、P2、p3、p4 和 [旧首页](docs/source/TEACHER-README.md)，不是本周已完成的证据。
+2. A 读 [后端与 AI](docs/management/A.md)，B 读 [鸿蒙客户端](docs/management/B.md)。共同核对 [接口契约](shared/contracts/v1/README.md) 和 [验收用例](docs/management/ACCEPTANCE.md)。v1 为设计稿。
+3. 按 [Git 操作手册](docs/management/GIT.md) 建立私有远端，从 dev 分出本次任务分支。以 [看板](docs/management/BOARD.md) 的负责人和依赖为准。给 AI 的入口是 [AGENTS.md](AGENTS.md)。
+4. 用 Python 3.10+ 在仓库根执行 `python scripts/check.py`。如需单文件分发任务，执行 `python scripts/export-tasks.py`，结果在 artifacts/。不要直接修改生成物。
+
+## 工程地图
+
+| 路径 | 用途与状态 |
+|---|---|
+| backend/ | 教师版 Express 4、CommonJS、mysql2；保留原有业务，agent 和 events 待实现 |
+| frontend/ | 教师版 Vue 浏览器端，查业务逻辑用。原 Vite 代理仍指 3000，不要误接旧 P0 |
+| [harmony/](harmony/README.md) | 已迁入本组 P0 ArkTS 工程，当前仍为旧服务预览页 |
+| [shared/](shared/contracts/v1/README.md) | 契约、卡片、事件及脱敏样例 |
+| [model/](model/README.md) | 小模型实验区，训练不阻塞首周联调 |
+| [infra/](infra/README.md) | 独立库配置与数据隔离说明 |
+| [docs/](docs/PROJECT.md) | 新项目范围、[架构](docs/ARCHITECTURE.md)、需求、管理和 M1–M4 证据 |
+
+## 最小验证
+
+在 backend 中先执行 `npm ci --ignore-scripts` 和 `npm test -- --runInBand`，按接管记录区分既有失败。frontend 中执行 `npm ci --ignore-scripts` 和 `npm run build`。两个目录分别安装，不在根目录运行 npm install。
+
+运行 API 前阅读 infra/README.md。禁止直接执行原 init-v2.sql，它会在 campushub 库删表。使用独立库后，进入 backend 配置本机 .env 再 npm start。GET /api/ping 只能证明服务响应，不能证明真实登录、数据库或 v1 联调成功。
