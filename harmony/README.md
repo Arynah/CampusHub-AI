@@ -1,7 +1,7 @@
-# B 的设备入口
+# CampusHub 鸿蒙客户端
 
-先看 [开发工具与环境验收](../docs/ENVIRONMENT.md)。两人使用 Git，A 配置 Node.js 和 MySQL，B 配置 DevEco Studio、API 26 SDK 与测试设备。
+DevEco Studio 直接打开本目录，保留仓库根目录下的 Express 与 Vue 工程。已有 Stage 模型、ArkTS、ArkUI、API 26、手机和平板声明以及网络权限。包名 com.campushub.ai。部署到已有同包应用的设备前先核对数据影响。
 
-这是本组 P0 原生工程的源码副本。DevEco Studio 打开本目录，SDK 26.0.0，包名 com.campushub.ai。代码仍访问旧 13000 的 /api/campus/status 与 /api/campus/ask，不能据此宣称接通教师版。测试机已有同包名应用时先确认数据影响。
+[ENV-02 构建与联调记录](../docs/client/ENV-02.md) · [共享契约](../shared/contracts/v1/README.md)
 
-先在本目录执行 ohpm install，再执行 hvigorw assembleHap --no-daemon。模拟器可用未签名包，真机要个人签名。迁移任务是抽取网络层、新增登录、使用新端口和新的授权接口，不能只换端口。参见 [B 说明](../docs/management/B.md)。
+登录页可打开“服务设置”检查连接，或点“预览模拟数据”独立查看示例广场。真实网络失败不会切换到模拟数据。只使用虚构测试资料。
