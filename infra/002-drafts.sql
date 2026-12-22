@@ -1,0 +1,17 @@
+CREATE TABLE IF NOT EXISTS ai_draft (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  owner_id BIGINT NOT NULL,
+  version INT UNSIGNED NOT NULL,
+  snapshot JSON NOT NULL,
+  sources JSON NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (owner_id) REFERENCES user(user_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS ai_turn (
+  owner_id BIGINT NOT NULL,
+  request_key VARBINARY(128) NOT NULL,
+  digest CHAR(64) NOT NULL,
+  result JSON,
+  PRIMARY KEY (owner_id, request_key),
+  FOREIGN KEY (owner_id) REFERENCES user(user_id)
+) ENGINE=InnoDB;

@@ -25,7 +25,11 @@ npm.cmd run start:test
 | development | backend/.env | campushub_ai_v3 | campushub_ai_app |
 | test | backend/.env.test | campushub_ai_v3_test | campushub_ai_test |
 
-两个本地账号仅对各自库有 SELECT、INSERT、UPDATE、DELETE。每次取连接检查实际库、端口和账号。进程环境优先，先排除终端遗留的 NODE_ENV、DB_*、PORT 和 JWT_SECRET。默认 MODEL_MODE=rule，cloud 只校验配置值，模型调用留到 AI-01。管理凭证、日志、数据和一次性启动文件留在 infra/data，应用凭证及虚构账号口令留在 backend/.env*。切勿分享这些文件或把它们强制加入 Git。
+两个本地账号仅对各自库有 SELECT、INSERT、UPDATE、DELETE。每次取连接检查实际库、端口和账号。进程环境优先，先排除终端遗留的 NODE_ENV、DB_*、PORT 和 JWT_SECRET。默认 MODEL_MODE=rule，cloud 使用服务端 DeepSeek 凭证，失败降级为 rule。管理凭证、日志、数据和一次性启动文件留在 infra/data，应用凭证及虚构账号口令留在 backend/.env*。切勿分享这些文件或把它们强制加入 Git。
+
+## D2 增量迁移
+
+新实例 db:init 会继续执行 [002](002-drafts.sql) 创建两张草稿相关表，共 14 表。已有 D1 实例启动后在 backend 运行 npm.cmd run db:migrate，仅向核验过的专用测试库、开发库增量建表，保留所有数据。见 [D2 验证步骤](../docs/agent/day2.md)。
 
 ## 日常运行和回退
 

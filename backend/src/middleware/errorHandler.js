@@ -12,6 +12,7 @@ function errorHandler(err, req, res, _next) {
   if (err.statusCode >= 400 && err.statusCode < 500) {
     return res.status(err.statusCode).json({
       traceId,
+      reason: err.reason,
       code: err.statusCode,
       message: err.message,
       data: null,

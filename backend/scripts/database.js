@@ -10,9 +10,24 @@ const host = '127.0.0.1';
 const port = 33106;
 const secret = () => randomBytes(32).toString('hex');
 
+async function migrate(conn, database) {
+  await conn.changeUser({ database });
+  const [[row]] = await conn.query('SELECT DATABASE() AS db');
+  if (row.db !== database) throw new Error('Wrong schema');
+  await conn.query('SELECT max_acceptors FROM task LIMIT 0');
+  const ddl = fs.readFileSync(path.join(infra, '002-drafts.sql'), 'utf8');
+  for (const sql of ddl.split(';').map(s => s.trim()).filter(Boolean)) {
+    if (!/^CREATE TABLE IF NOT EXISTS ai_(draft|turn) \(/.test(sql)) throw new Error('Invalid migration');
+    await conn.query(sql);
+  }
+  await conn.query('SELECT id, owner_id, version, snapshot, sources FROM ai_draft LIMIT 0');
+  await conn.query('SELECT owner_id, request_key, digest, result FROM ai_turn LIMIT 0');
+  console.log(database, '002 checked');
+}
+
 async function main() {
   const action = process.argv[2];
-  if (!['init', 'stop'].includes(action)) throw new Error('Expected init or stop');
+  if (!['init', 'stop', 'migrate'].includes(action)) throw new Error('Expected init, migrate or stop');
   const admin = require('dotenv').parse(fs.readFileSync(path.join(infra, 'data/.env.admin')));
   if (!admin.MYSQL_ADMIN_PASSWORD) throw new Error('Missing project credential');
   const conn = await mysql.createConnection({ host, port, user: 'root', password: admin.MYSQL_ADMIN_PASSWORD });
@@ -24,6 +39,10 @@ async function main() {
     }
     if (action === 'stop') {
       await conn.query('SHUTDOWN');
+      return;
+    }
+    if (action === 'migrate') {
+      for (const mode of ['test', 'development']) await migrate(conn, targetFor(mode).database);
       return;
     }
     const sql = fs.readFileSync(path.join(infra, '001-schema.sql'), 'utf8')
@@ -58,6 +77,7 @@ async function main() {
       const [tables] = await conn.query('SHOW TABLES');
       if (row.db !== database || tables.length) throw new Error('Expected new empty schema');
       for (const statement of sql) await conn.query(statement);
+      await migrate(conn, database);
       await conn.query('CREATE USER ?@? IDENTIFIED BY ?', [user, host, password]);
       // MySQL schema grants use wildcard matching even for quoted identifiers.
       await conn.query('GRANT SELECT, INSERT, UPDATE, DELETE ON ??.* TO ?@?',

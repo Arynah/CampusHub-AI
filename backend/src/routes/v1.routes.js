@@ -10,6 +10,8 @@ router.use((req, res, next) => {
   next();
 }, authMiddleware);
 
+router.use('/drafts', require('./drafts.routes'));
+
 // D1: only OPEN tasks have a read-only mapping before workflow storage lands.
 router.get('/tasks', async (req, res, next) => {
   const { scope = 'public' } = req.query;
