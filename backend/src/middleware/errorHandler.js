@@ -3,11 +3,16 @@
  * 统一错误响应格式 { code, message, data }
  */
 function errorHandler(err, req, res, _next) {
-  console.error(`[Error] ${req.method} ${req.path}:`, err.message);
+  const { traceId } = res.locals;
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ code: 400, message: 'JSON 格式错误', traceId, data: null });
+  }
 
   // 已知的业务错误（有 statusCode）
-  if (err.statusCode) {
+  if (err.statusCode >= 400 && err.statusCode < 500) {
     return res.status(err.statusCode).json({
+      traceId,
+      reason: err.reason,
       code: err.statusCode,
       message: err.message,
       data: null,
@@ -32,14 +37,8 @@ function errorHandler(err, req, res, _next) {
     });
   }
 
-  // 默认 500
-  res.status(500).json({
-    code: 500,
-    message: process.env.NODE_ENV === 'production'
-      ? '服务器内部错误'
-      : err.message,
-    data: null,
-  });
+  console.error('[Error]', req.method, traceId, err.code || 'INTERNAL');
+  res.status(500).json({ code: 500, message: '服务器内部错误', traceId, data: null });
 }
 
 module.exports = errorHandler;

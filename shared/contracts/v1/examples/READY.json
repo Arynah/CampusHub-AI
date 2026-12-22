@@ -1,0 +1,39 @@
+{
+  "code": 200,
+  "message": "ok",
+  "traceId": "demo-ready",
+  "data": {
+    "draftId": 17,
+    "version": 2,
+    "phase": "READY",
+    "mode": "rule",
+    "fields": {
+      "category": "ERRAND",
+      "subType": "EXPRESS",
+      "expressStation": "北门",
+      "packageCount": 2,
+      "location": "图书馆门口",
+      "deadline": "2030-05-01T12:00:00+08:00",
+      "rewardFen": 1000,
+      "hideDorm": true
+    },
+    "missing": [],
+    "card": {
+      "schemaVersion": 1,
+      "cardId": "d17-v2",
+      "kind": "PUBLISH_PREVIEW",
+      "title": "确认发布代取需求",
+      "editable": [
+        "location",
+        "deadline",
+        "rewardFen",
+        "packageCount"
+      ],
+      "actions": [
+        "PATCH",
+        "PUBLISH",
+        "DISCARD"
+      ]
+    }
+  }
+}

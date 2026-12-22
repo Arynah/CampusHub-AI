@@ -11,7 +11,7 @@ describe('TaskService.createTask', () => {
 
   test.each([
     ['ERRAND', { subType: 'EXPRESS', expressStation: '菜鸟', pickupCode: '1-2-3456' }],
-    ['ERRAND_MEAL', { category: 'ERRAND', subType: 'MEAL', cafeteria: '五食堂', foodList: '饭' }],
+    ['ERRAND_MEAL', { category: 'ERRAND', subType: 'MEAL', expressStation: '五食堂', cafeteria: '五食堂', foodList: '饭' }],
     ['STUDY', { courseName: '数据结构' }],
     ['SECOND_HAND', { itemName: '书', tradeLocation: '图书馆' }],
     ['TEAM', { subType: 'COMPETITION', joinDeadline: '2026-07-01' }],
@@ -84,8 +84,11 @@ describe('TaskService.queryTaskDetail', () => {
       publisher_student_id:'241880001', publisher_nickname:'Tom',
       publisher_avatar:null, publisher_credit_score:600,
       publisher_gender:'男', publisher_college:'CS', publisher_dormitory:'15栋',
-    }]);
+    }], [{ status: "CANCELLED" }, { status: "ACCEPTED" }]);
     const t = await TaskService.queryTaskDetail(1);
+    expect(t.currentAcceptors).toBe(1);
+    expect(t).not.toHaveProperty('pickupCode');
+    expect(t.publisher).not.toHaveProperty('studentId');
     expect(t.publisher.nickname).toBe('Tom');
   });
 });

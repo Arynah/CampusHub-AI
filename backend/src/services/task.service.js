@@ -32,7 +32,9 @@ const TaskService = {
     }
     const user = userRows[0];
 
-
+    if (user.verification_status !== 'VERIFIED') {
+      throw Object.assign(new Error('用户未认证'), { statusCode: 403 });
+    }
     if (user.credit_score < 400) {
       throw Object.assign(new Error('信用分不足400，无法发布任务'), { statusCode: 403 });
     }
@@ -444,7 +446,6 @@ function formatTask(row) {
     deadline: row.deadline,
     // 跑腿
     expressStation: row.express_station,
-    pickupCode: row.pickup_code,
     packageCount: row.package_count,
     cafeteria: row.cafeteria,
     foodList: row.food_list,
@@ -468,14 +469,12 @@ function formatTask(row) {
     joinDeadline: row.join_deadline,
     joinRequirement: row.join_requirement,
     // 发布者（列表/详情 JOIN 来的）
-    publisher: row.publisher_student_id ? {
-      studentId: row.publisher_student_id,
+    publisher: row.publisher_nickname ? {
       nickname: row.publisher_nickname,
       avatar: row.publisher_avatar,
       creditScore: row.publisher_credit_score,
       gender: row.publisher_gender,
       college: row.publisher_college,
-      dormitory: row.publisher_dormitory,
     } : undefined,
   };
 }

@@ -114,7 +114,7 @@
 | S3-11 | 编写 Task Service 单元测试（16 用例） | 测试 | AI+人 | 2 | ✅ Done |
 | S3-12 | 编写 Order Service 单元测试（16 用例） | 测试 | AI+人 | 3 | ✅ Done |
 | S3-13 | 编写 User Service 单元测试（4 用例） | 测试 | AI+人 | 1 | ✅ Done |
-| S3-14 | 配置 GitLab CI/CD（backend + frontend） | DevOps | AI+人 | 2 | ✅ Done |
+| S3-14 | 配置原平台 CI/CD（backend + frontend） | DevOps | AI+人 | 2 | ✅ Done |
 | S3-15 | 前端构建验证（vite build） | 前端 | 人 | 1 | ✅ Done |
 | S3-16 | 后端测试覆盖率验证 | 测试 | 人 | 1 | ✅ Done |
 | S3-17 | 编写集成测试文档 | 文档 | AI+人 | 2 | ✅ Done |
