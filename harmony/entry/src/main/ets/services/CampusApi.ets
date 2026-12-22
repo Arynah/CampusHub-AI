@@ -1,0 +1,64 @@
+import { Draft } from './Draft'
+import { http } from '@kit.NetworkKit'
+import { Envelope, Account, Registration, Session, TaskSummary, decode, sessionOf, summaries } from './Contract'
+
+export const DEFAULT_HOST: string = 'http://127.0.0.1:13100'
+
+export class CampusApi {
+  private active?: http.HttpRequest
+  cancel(): void { this.active?.destroy(); this.active = undefined }
+  async turn(token: string, body: string, key: string): Promise<Draft> {
+    const response = await this.request('/api/v1/drafts/turn', token, body, key)
+    return response.data as Object as Draft
+  }
+  async readDraft(token: string, id: number): Promise<Draft> {
+    const response = await this.request('/api/v1/drafts/' + id, token)
+    return response.data as Object as Draft
+  }
+  private host: string
+  constructor(host: string) {
+    this.host = host.trim().replace(/\/+$/, '')
+    if (!/^https?:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?$/.test(this.host) || this.host.endsWith(':13000')) {
+      throw new Error('请填写教师版服务地址和端口，不含 /api')
+    }
+  }
+
+  private async request(path: string, token: string = '', body: string = '', key: string = ''): Promise<Envelope> {
+    const req = http.createHttp()
+    this.active = req
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (key) headers['Idempotency-Key'] = key
+      if (token) headers['Authorization'] = 'Bearer ' + token
+      const options: http.HttpRequestOptions = {
+        method: body ? http.RequestMethod.POST : http.RequestMethod.GET,
+        header: headers,
+        connectTimeout: 5000, readTimeout: 12000, usingCache: false, expectDataType: http.HttpDataType.STRING
+      }
+      if (body) options.extraData = body
+      let response: http.HttpResponse
+      try {
+        response = await req.request(this.host + path, options)
+      } catch {
+        throw new Error('服务不可达，请检查地址、后端及 HDC 端口映射')
+      }
+      const text = response.result as string
+      if (response.responseCode === 401) throw new Error('HTTP 401 · 请重新登录或核对账号密码')
+      return decode(response.responseCode, text)
+    } finally {
+      if (this.active === req) req.destroy()
+      this.active = undefined
+    }
+  }
+
+  async ping(): Promise<void> { await this.request('/api/ping') }
+  async register(form: Registration): Promise<void> {
+    await this.request('/api/users/register', '', JSON.stringify(form))
+  }
+  async login(form: Account): Promise<Session> {
+    return sessionOf(await this.request('/api/auth/login', '', JSON.stringify(form)))
+  }
+  async tasks(token: string, v1: boolean): Promise<TaskSummary[]> {
+    return summaries(await this.request(v1 ? '/api/v1/tasks?scope=public' : '/api/tasks', token))
+  }
+}
