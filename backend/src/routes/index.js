@@ -8,7 +8,6 @@ router.get('/ping', (req, res) => {
 });
 
 // ==================== 模块路由 ====================
-router.use('/v1',          require('./v1.routes'));
 router.use('/auth',        require('./auth.routes'));
 router.use('/users',       require('./user.routes'));
 router.use('/tasks',       require('./task.routes'));
