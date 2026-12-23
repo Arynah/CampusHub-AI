@@ -227,6 +227,36 @@ export function publication(task: TaskView): TaskView {
   return task
 }
 
+export interface CancelledDraft {
+  draftId: number
+  version: number
+  phase: 'CANCELLED'
+}
+
+export type DraftSnapshot = Draft | TaskView | CancelledDraft
+
+export interface Recovery {
+  draft?: Draft
+  task?: TaskView
+  message: string
+}
+
+export function recover(snapshot: DraftSnapshot, previous: Draft): Recovery {
+  if (!snapshot) throw new Error('缺少草稿回执')
+  if (snapshot.phase === 'OPEN') {
+    const task = publication(snapshot as TaskView)
+    if (typeof task.title !== 'string' || !task.title.trim()) throw new Error('缺少任务标题')
+    return { task: task, message: '该草稿已发布，任务已同步到广场' }
+  }
+  if (snapshot.phase === 'CANCELLED') {
+    const cancelled = snapshot as CancelledDraft
+    if (cancelled.draftId !== previous.draftId || !Number.isSafeInteger(cancelled.version) ||
+      cancelled.version <= previous.version) throw new Error('已忽略过期或无关的放弃回执')
+    return { message: '该草稿已放弃，可以重新创建需求' }
+  }
+  return { draft: validate(snapshot as Draft, previous), message: '草稿已更新，请核对最新内容后再操作' }
+}
+
 export class Intent {
   private body: string = ''
   private key: string = ''
