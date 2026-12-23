@@ -9,20 +9,23 @@ function authMiddleware(req, res, next) {
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({
+      traceId: res.locals.traceId,
       code: 401,
       message: '未登录或 Token 无效',
       data: null,
     });
   }
 
-  const token = authHeader.split(' ')[1];
+  const token = authHeader.slice(7);
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    if (!Number.isSafeInteger(decoded.userId) || decoded.userId < 1) throw new Error('Invalid subject');
     req.user = decoded; // 包含 studentId, userId 等
     next();
   } catch (err) {
     return res.status(401).json({
+      traceId: res.locals.traceId,
       code: 401,
       message: 'Token 已过期或无效，请重新登录',
       data: null,
