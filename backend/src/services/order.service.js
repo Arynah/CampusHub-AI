@@ -61,6 +61,7 @@ const OrderService = {
       throw Object.assign(new Error('任务不存在'), { statusCode: 404 });
     }
     const task = taskRows[0];
+    if (task.managed) throw Object.assign(new Error('请使用新版任务流程'), { statusCode: 409 });
 
     if (task.publisher_id === userId) {
       throw Object.assign(new Error('不能接自己发布的任务'), { statusCode: 400 });

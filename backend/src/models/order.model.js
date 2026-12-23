@@ -148,7 +148,7 @@ const OrderModel = {
     return transaction(async (conn) => {
       // 1. 锁定任务行防止并发接单
       const [tasks] = await conn.execute(
-        'SELECT * FROM task WHERE task_id = ? FOR UPDATE',
+        'SELECT * FROM task WHERE task_id = ? AND NOT EXISTS (SELECT 1 FROM ai_flow WHERE ai_flow.task_id=task.task_id) FOR UPDATE',
         [taskId],
       );
       if (tasks.length === 0) throw Object.assign(new Error('任务不存在'), { statusCode: 404 });

@@ -99,7 +99,7 @@ const TaskService = {
       deadline: data.deadline || null,
       // 跑腿
       expressStation: data.expressStation || null,
-      pickupCode: data.pickupCode || null,
+      pickupCode: null, // Legacy input is never persisted in a public task.
       packageCount: data.packageCount || null,
       cafeteria: data.cafeteria || null,
       foodList: data.foodList || null,
@@ -313,6 +313,8 @@ const TaskService = {
     }
 
     const task = rows[0];
+    if (task.managed)
+      throw Object.assign(new Error('请使用新版任务流程'), { statusCode: 409 });
     if (task.publisher_id !== userId) {
       throw Object.assign(new Error('只能取消自己发布的任务'), { statusCode: 403 });
     }
@@ -377,6 +379,8 @@ const TaskService = {
     }
 
     const task = rows[0];
+    if (task.managed)
+      throw Object.assign(new Error('请使用新版任务流程'), { statusCode: 409 });
     if (task.publisher_id !== userId) {
       throw Object.assign(new Error('只能删除自己发布的任务'), { statusCode: 403 });
     }

@@ -21,7 +21,7 @@ function replay(row, digest) {
 }
 
 function checkVersion(row, version) {
-  if (row.version !== version) fail('草稿已更新，请获取最新内容', 409, 'STALE_VERSION');
+  if (!['READY','DRAFT'].includes(row.snapshot.phase) || row.version !== version) fail('草稿已更新，请获取最新内容', 409, 'STALE_VERSION');
 }
 
 async function turn(owner, key, request) {
@@ -33,7 +33,7 @@ async function turn(owner, key, request) {
 
   // Never hold a transaction across the provider call. Recheck the snapshot under lock.
   const old = body.draftId ? await load(owner, body.draftId) : null;
-  if (old && old.version !== body.version) {
+  if (old && (!['READY','DRAFT'].includes(old.snapshot.phase) || old.version !== body.version)) {
     const [latest] = await db.query(lookup, [owner, key]);
     if (latest) return replay(latest, digest);
     checkVersion(old, body.version);

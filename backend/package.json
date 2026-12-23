@@ -12,6 +12,7 @@
     "smoke": "node scripts/smoke.js",
     "test": "jest",
     "db:migrate": "node scripts/database.js migrate",
+    "smoke:d3": "node scripts/d3-smoke.js",
     "smoke:d2": "node scripts/d2-smoke.js"
   },
   "dependencies": {

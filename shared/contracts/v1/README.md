@@ -1,7 +1,7 @@
 # 双方接口约定 v1
 
 
-本文件为双方唯一协议来源。D1 仅接入带鉴权的 `GET /api/v1/tasks?scope=public` 和 `scope=mine`，D2 增加下表前两个草稿接口，其余 v1 能力待实现。当前只读映射教师版 OPEN 任务，mine 限本人发布的 OPEN 任务，version 固定为 1，不能据此提交动作。后续由 BIZ-01/02 接入真实流程版本和参与关系。旧版 `GET /api/tasks` 允许匿名，返回 data.records。见 [D1 联调说明](../../../docs/agent/day1.md)。
+本文件为双方唯一协议来源。D1 仅接入带鉴权的 `GET /api/v1/tasks?scope=public` 和 `scope=mine`，D2 增加下表前两个草稿接口，D3 支持草稿确认与放弃，其余能力待实现。列表包含新旧 OPEN 任务，mine 限本人发布。新任务取流程版本，旧任务映射为版本 1。列表摘要不能直接用于提交动作。旧版 `GET /api/tasks` 允许匿名，返回 data.records。见 [D1 联调说明](../../../docs/agent/day1.md)。
 
 [离线样例](examples/) 包含登录、列表、八个阶段及 403、409，供双方核对，等待 API-01 确认。样例中的账号 ID 仅作示意。
 
@@ -95,3 +95,6 @@ data: {"taskId":81,"version":4}
 携带 Bearer 和 POST 专用 Idempotency-Key（1–128 位字母数字及 . _ : -）。首轮 version=0 可用 text 或 patch，后续传已返回的 draftId、version。相同键及内容重放首次结果，新修改换键。跨账号 403，旧版本或键冲突 409。见 [撤回金额](examples/turn.json)。
 
 patch 允许 category=ERRAND、subType=EXPRESS、expressStation、packageCount、location、deadline、rewardFen、hideDorm、title，null 撤回。手动填写首轮可用 subType 明确代取。deadline 带时区，未来一年内，件数 1–999，金额 1–99999999 分。fields.title 为可编辑标题。missing 和 conflicts 指示待补充或确认项。mode 为 rule 或 cloud，fallbackReason 非空表示已降级。D2 仅保存草稿，卡片 PUBLISH 和 DISCARD 留待后续动作接口。禁止提交取件码、联系方式和具体门牌。
+
+### D3 确认发布
+[请求](examples/publish.json) POST /api/v1/drafts/:id/actions，沿用认证和幂等头。PUBLISH 返回 [OPEN](examples/OPEN.json)，D4 前任务动作暂为空。DISCARD 返回 draftId、version、phase=CANCELLED。已发布草稿回读返回 OPEN 任务，已放弃回读返回取消结果。旧卡或已结束返回 409，缺项或时间失效返回 400，非本人返回 403。同一动作重试沿用原键。

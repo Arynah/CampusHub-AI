@@ -8,6 +8,7 @@ const routes = require('./routes');
 
 function createApp() {
   const app = express();
+  app.set('json replacer', require('./middleware/publicFields'));
 
   // ==================== 全局中间件 ====================
 

@@ -11,7 +11,7 @@ const TaskModel = {
   async findById(taskId) {
     const sql = `
       SELECT
-        t.*,
+        t.*, EXISTS(SELECT 1 FROM ai_flow f WHERE f.task_id=t.task_id) AS managed,
         u.student_id   AS publisher_student_id,
         u.nickname     AS publisher_nickname,
         u.avatar       AS publisher_avatar,
@@ -37,9 +37,9 @@ const TaskModel = {
   listOpenSummaries(publisherId) {
     const mine = publisherId !== null;
     return query(
-      `SELECT task_id AS taskId, title, 'OPEN' AS phase, 1 AS version
-       FROM task WHERE status = 'OPEN' ${mine ? 'AND publisher_id = ?' : ''}
-       ORDER BY publish_time DESC, task_id DESC`,
+      `SELECT t.task_id AS taskId, title, COALESCE(f.phase,'OPEN') AS phase, COALESCE(f.version,1) AS version
+       FROM task t LEFT JOIN ai_flow f ON f.task_id=t.task_id WHERE status = 'OPEN' ${mine ? 'AND publisher_id = ?' : ''}
+       ORDER BY publish_time DESC, t.task_id DESC`,
       mine ? [publisherId] : [],
     );
   },
@@ -169,7 +169,8 @@ const TaskModel = {
   // ==================== 写入 ====================
 
   /** 创建任务 */
-  async create(task) {
+  async create(task, conn) {
+    const insert = conn ? async (sql,args) => (await conn.execute(sql,args))[0] : query;
     const sql = `INSERT INTO task (
       publisher_id, title, description, max_acceptors, reward, category, sub_type,
       location, gender_limit, status, deadline,
@@ -180,7 +181,7 @@ const TaskModel = {
       team_type, member_limit, current_members, join_deadline, join_requirement
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-    return query(sql, [
+    return insert(sql, [
       task.publisherId,
       task.title,
       task.description || null,
@@ -245,7 +246,7 @@ const TaskModel = {
   /** 查询用户模板列表 */
   getTemplatesByUser(userId) {
     return query(
-      'SELECT * FROM task_template WHERE user_id = ? ORDER BY create_time DESC',
+      'SELECT template_id,template_name,category,title,description,reward,location,create_time FROM task_template WHERE user_id = ? ORDER BY create_time DESC',
       [userId],
     );
   },
