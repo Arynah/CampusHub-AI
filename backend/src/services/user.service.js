@@ -27,7 +27,7 @@ const UserService = {
    *   - college        (必填) 学院
    *   - campus         (必填) 校区
    *   - enrollmentYear (必填) 入学年份
-   *   - gender         (可选) 性别
+   *   - gender         (必填) 性别
    *   - dormitory      (可选) 宿舍楼
    *   - contact        (可选) 联系方式
    *   - bio            (可选) 个人简介
@@ -52,11 +52,11 @@ const UserService = {
       throw Object.assign(new Error('学号和密码不能为空'), { statusCode: 400 });
     }
 
-    if (!/^\d{9}$/.test(studentId)) {
+    if (typeof studentId !== 'string' || !/^\d{9}$/.test(studentId) || studentId === '000000000') {
       throw Object.assign(new Error('学号格式不正确（9位数字）'), { statusCode: 400 });
     }
 
-    if (password.length < 6) {
+    if (typeof password !== 'string' || password.length < 6) {
       throw Object.assign(new Error('密码至少6位'), { statusCode: 400 });
     }
 
@@ -85,8 +85,8 @@ const UserService = {
     // ── 3. 密码加密 ──
     const passwordHash = bcrypt.hashSync(password, 10);
 
-    // ── 4. 默认昵称（学号）──
-    const finalNickname = nickname || studentId;
+    // ── 4. 默认昵称（避免暴露完整学号）──
+    const finalNickname = nickname || `同学${studentId.slice(-4)}`;
 
     // ── 5. 写入数据库（注册即认证）──
     const result = await UserModel.create({
@@ -125,7 +125,8 @@ const UserService = {
     if (rows.length === 0) {
       throw Object.assign(new Error('用户不存在'), { statusCode: 404 });
     }
-    return AuthService.sanitizeUser(rows[0]);
+    const { userId: id, nickname, avatar, college, creditScore } = AuthService.sanitizeUser(rows[0]);
+    return { userId: id, nickname, avatar, college, creditScore };
   },
 
   /**

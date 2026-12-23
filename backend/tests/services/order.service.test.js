@@ -33,7 +33,8 @@ describe('OrderService.acceptTask', () => {
   beforeEach(() => reset());
 
   test('成功接单', async () => {
-    chain([VUser], [OTask], [OTask], { insertId: 1 }, { affectedRows: 1 });
+    chain([VUser], [OTask], [OTask], [{ cnt: 0 }], [{ cnt: 0 }],
+      { insertId: 1 }, { affectedRows: 1 }, { insertId: 2 });
     const r = await OrderService.acceptTask(1, 3);
     expect(r.orderId).toBe(1);
     expect(r.status).toBe('ACCEPTED');
@@ -45,7 +46,14 @@ describe('OrderService.acceptTask', () => {
   });
 
   test('已被接 → 409', async () => {
-    chain([VUser], [{...OTask, status:'IN_PROGRESS' }]);
+    const full = { ...OTask, status: 'IN_PROGRESS', max_acceptors: 1 };
+    chain([VUser], [full], [full], [{ cnt: 1 }]);
+    await expect(OrderService.acceptTask(1, 3)).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  test('有空位但本人已接 → 409', async () => {
+    const task = { ...OTask, max_acceptors: 2 };
+    chain([VUser], [task], [task], [{ cnt: 1 }], [{ cnt: 1 }]);
     await expect(OrderService.acceptTask(1, 3)).rejects.toMatchObject({ statusCode: 409 });
   });
 

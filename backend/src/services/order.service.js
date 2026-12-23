@@ -45,6 +45,9 @@ const OrderService = {
     }
     const user = userRows[0];
 
+    if (user.verification_status !== 'VERIFIED') {
+      throw Object.assign(new Error('用户未认证'), { statusCode: 403 });
+    }
     if (user.credit_score < 400) {
       throw Object.assign(new Error('信用分不足400，无法接单'), { statusCode: 403 });
     }
