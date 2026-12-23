@@ -1,6 +1,6 @@
 import { CampusApi } from '../services/CampusApi'
 import { TaskCard } from './TaskCard'
-import { checkCard, Intent, TaskView, command, publication, Draft, Editor, Fields, Turn, localTime, safeInput, simulate, validate } from '../services/Draft'
+import { recover, checkCard, Intent, TaskView, command, publication, Draft, Editor, Fields, Turn, localTime, safeInput, simulate, validate } from '../services/Draft'
 import { util } from '@kit.ArkTS'
 
 const GREEN: string = '#006D64'
@@ -63,6 +63,30 @@ export struct Assistant {
     this.past = []
   }
 
+  private async refreshDraft(api: CampusApi, previous: Draft, serial: number): Promise<void> {
+    this.invalid = true
+    const snapshot = await api.readDraft(this.token, previous.draftId)
+    if (this.serial !== serial) return
+    const result = recover(snapshot, previous)
+    this.requestKey = ''
+    this.lastBody = ''
+    this.info = result.message
+    if (result.draft) {
+      this.remember()
+      this.draft = result.draft
+      if (!this.dirty) this.edit = new Editor(result.draft.fields)
+      this.invalid = false
+      return
+    }
+    this.intent.end(true)
+    this.retry = ''
+    this.clear()
+    if (result.task) {
+      this.published = result.task
+      this.onPublished(result.task.taskId, result.task.title)
+    }
+  }
+
   private async submit(seen: Draft, action: string): Promise<void> {
     const d = this.draft
     if (!d || this.busy || this.processing || this.invalid || this.dirty || this.text.trim()) return
@@ -114,18 +138,12 @@ export struct Assistant {
       this.info = known ? message : '结果未知，请先核对广场。如需重试将沿用原请求编号。'
       if (message.startsWith('HTTP 401')) this.logout()
       if (message.startsWith('HTTP 409')) {
-        this.invalid = true
         try {
-          const latest = await this.api!.readDraft(this.token, d.draftId)
+          await this.refreshDraft(this.api!, d, id)
+        } catch (err) {
           if (this.serial !== id) return
-          validate(latest, d)
-          this.remember()
-          this.draft = latest
-          this.edit = new Editor(latest.fields)
-          this.invalid = false
-          this.info = '草稿版本已变化，请核对最新内容并重新确认'
-        } catch {
-          this.info = '旧卡已停用，请刷新或用手填表单修正'
+          if ((err as Error).message.startsWith('HTTP 401')) this.logout()
+          this.info = '旧卡已停用，请核对任务广场。' + (err as Error).message
           this.form = true
         }
       }
@@ -168,7 +186,6 @@ export struct Assistant {
       }
       this.busy = true
       let next: Draft
-      let conflict = false
       if (this.preview) {
         next = simulate(before, turn)
       } else {
@@ -179,8 +196,8 @@ export struct Assistant {
         } catch (err) {
           if (this.serial !== n) return
           if (!before || !(err as Error).message.startsWith('HTTP 409')) throw new Error((err as Error).message)
-          next = await api.readDraft(this.token, before.draftId)
-          conflict = true
+          await this.refreshDraft(api, before, n)
+          return
         }
       }
       if (this.serial !== n) return
@@ -191,10 +208,6 @@ export struct Assistant {
       this.draft = next
       this.requestKey = ''
       this.lastBody = ''
-      if (conflict) {
-        this.info = '草稿已更新，已读取最新版本。请核对后重新修改。'
-        return
-      }
       this.edit = new Editor(next.fields)
       this.dirty = false
       this.history = this.history.concat([this.form ? '已保存表单修改' : (turn.text ?? '')]).slice(-4)
@@ -261,8 +274,9 @@ export struct Assistant {
         if (this.info) { Text(this.info).fontColor('#943721') }
       }
       if (this.published) {
+        if (this.info) { Text(this.info).fontColor(GREEN) }
         TaskCard({ task: this.published })
-        Button('再写一条需求').backgroundColor(GREEN).onClick(() => { this.published = undefined })
+        Button('再写一条需求').backgroundColor(GREEN).onClick(() => { this.published = undefined; this.info = '' })
       } else {
       if (this.draft) {
         Column({ space: 8 }) {
