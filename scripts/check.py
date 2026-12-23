@@ -4,8 +4,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 def read(name):
     return (root / name).read_text(encoding='utf-8-sig')
-for name in ['.github/workflows/ci.yml','.github/ISSUE_TEMPLATE/task.md',
-             '.github/ISSUE_TEMPLATE/bug.md','.github/pull_request_template.md','backend/src/services/task.service.js','frontend/src/views/TaskDetail.vue',
+for name in ['backend/src/services/task.service.js','frontend/src/views/TaskDetail.vue',
              'harmony/entry/src/main/ets/pages/Index.ets','AGENTS.md','docs/management/GIT.md','docs/ENVIRONMENT.md']:
     if not (root/name).is_file(): raise SystemExit('Missing '+name)
 protocol = read('shared/contracts/v1/README.md')

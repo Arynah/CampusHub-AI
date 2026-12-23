@@ -1,14 +1,12 @@
 # 双方接口约定 v1
 
 
-本文件为双方唯一协议来源。D1 仅接入带鉴权的 `GET /api/v1/tasks?scope=public` 和 `scope=mine`，其余 v1 能力待实现。当前只读映射教师版 OPEN 任务，mine 限本人发布的 OPEN 任务，version 固定为 1，不能据此提交动作。后续由 BIZ-01/02 接入真实流程版本和参与关系。旧版 `GET /api/tasks` 允许匿名，返回 data.records。见 [D1 联调说明](../../../docs/agent/day1.md)。
-
-[离线样例](examples/) 包含登录、列表、八个阶段及 403、409，供双方核对，等待 API-01 确认。样例中的账号 ID 仅作示意。
+本文件为双方唯一协议来源。已存在的接口按归档实现核对，**带 v1 的接口均为计划新增**。若已落地的团队契约有变化，先对照差异，以双方已确认版本为准，记录迁移。A 将样例放入 `shared/contracts/v1/`，B 保持测试样例与其一致。
 
 ### 账号、端口和状态
 
 - 测试账号用 P（发布者）、H（接单者）、X（无关账号），与开发人员 A、B 无关。使用虚构身份。服务端默认建议 `127.0.0.1:3100`，模拟器内 `http://127.0.0.1:13100` 通过 HDC 映射。下表路径已经包含 /api，禁止重复拼接。
-- 归档已有 `POST /api/users/register` 和 `POST /api/auth/login`。注册传 studentId（9 位非全零数字字符串）、password（至少 6 位）、nickname、college、campus、enrollmentYear（四位年份）、gender。服务实际校验 gender，不能只按注释当作选填。登录传 studentId、password，读取 data.token 和 data.user。后续请求与 SSE 都用 `Authorization: Bearer <token>`，不要把令牌拼在 URL 中。
+- 归档已有 `POST /api/users/register` 和 `POST /api/auth/login`。注册传 studentId（9 位数字字符串）、password（至少 6 位）、nickname、college、campus、enrollmentYear（四位年份）、gender。服务实际校验 gender，不能只按注释当作选填。登录传 studentId、password，读取 data.token 和 data.user。后续请求与 SSE 都用 `Authorization: Bearer <token>`，不要把令牌拼在 URL 中。
 - 任务主线为 DRAFT → READY → OPEN → CHOOSING → PREVIEW → ACCEPTED → PENDING_CONFIRM → COMPLETED。DRAFT 可缺字段，READY 可确认发布，OPEN 已发布，CHOOSING 已有肯接单的人，PREVIEW 只预览，ACCEPTED 才有正式订单。CANCELLED 是取消终态。这里的 phase 是客户端工作流视图，分开保留原有 task.status、order.status，不把新枚举直接塞入旧数据库字段。
 - MVP 每个任务仅一个接单人，maxAcceptors 固定为 1。快递类型用 ERRAND / EXPRESS。金额 rewardFen 传人民币整数分，后端转数据库 reward 元；时间 deadline 传带时区的 ISO 8601，按 Asia/Shanghai 显示。示例时间用测试当天之后的有效日期。
 - 新接口成功使用 HTTP 200 或 201，响应包含 code（与 HTTP 相同）、message、traceId、data。资源 ID 与 version 使用正整数。首次对话用 version=0，成功建立草稿后从 1 开始。草稿和任务分别计版本，发布后返回 taskId 和新任务版本。每次流程变更递增一次，消息和评价不使卡片版本失效。
