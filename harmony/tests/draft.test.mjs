@@ -51,7 +51,7 @@ test('text to form to text keeps the same draft',()=>{
   const editor=new Editor(first.fields)
   editor.reward='0.29'
   editor.location='图书馆门口'
-  editor.time='2099-01-01 21:00'
+  editor.time=localTime(new Date(Date.now()+86400000).toISOString())
   const filled=validate(simulate(first,{version:1,patch:editor.diff(first.fields)}),first)
   const next=validate(simulate(filled,{version:2,text:'改为两件'}),filled)
   assert.equal(next.phase,'READY')
@@ -59,4 +59,12 @@ test('text to form to text keeps the same draft',()=>{
   assert.equal(next.fields.packageCount,2)
   assert.equal(next.fields.location,'图书馆门口')
   assert.equal(next.draftId,first.draftId)
+})
+
+test('reject values beyond server limits', () => {
+  const editor = new Editor(first.fields)
+  editor.count = '1000'
+  assert.throws(() => editor.diff(first.fields))
+  assert.throws(() => fen('0.00'))
+  assert.throws(() => deadline(localTime(new Date(Date.now() + 367 * 86400000).toISOString())))
 })
