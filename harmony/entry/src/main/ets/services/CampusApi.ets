@@ -1,4 +1,4 @@
-import { Draft } from './Draft'
+import { Draft, TaskView } from './Draft'
 import { http } from '@kit.NetworkKit'
 import { Envelope, Account, Registration, Session, TaskSummary, decode, sessionOf, summaries } from './Contract'
 
@@ -10,6 +10,10 @@ export class CampusApi {
   async turn(token: string, body: string, key: string): Promise<Draft> {
     const response = await this.request('/api/v1/drafts/turn', token, body, key)
     return response.data as Object as Draft
+  }
+  async draftAction(token: string, id: number, body: string, key: string): Promise<TaskView | undefined> {
+    const response = await this.request('/api/v1/drafts/' + id + '/actions', token, body, key)
+    return response.data ? response.data as Object as TaskView : undefined
   }
   async readDraft(token: string, id: number): Promise<Draft> {
     const response = await this.request('/api/v1/drafts/' + id, token)
