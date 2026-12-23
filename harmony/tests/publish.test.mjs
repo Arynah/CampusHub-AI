@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { command, publication, checkCard, Intent, validate, simulate } from '../entry/src/main/ets/services/Draft.ts'
+import { recover, command, publication, checkCard, Intent, validate, simulate } from '../entry/src/main/ets/services/Draft.ts'
 const sample = name => JSON.parse(readFileSync(new URL('../../shared/contracts/v1/examples/'+name+'.json',import.meta.url))).data
 const ready = sample('READY')
 const draft = sample('DRAFT')
@@ -45,5 +45,35 @@ test('published requires OPEN task without order',()=>{
   assert.equal(publication(task).taskId,81)
   for(const bad of [{taskId:null},{phase:'ACCEPTED'},{orderId:5},{role:'VIEWER'}]){
     assert.throws(()=>publication({...task,...bad}))
+  }
+})
+
+test('409 OPEN has its own task version and no draft id',()=>{
+  const task={...sample('OPEN'),version:1,card:{...sample('OPEN').card,actions:[]}}
+  const result=recover(task,{...ready,version:7})
+  assert.equal(result.task,task)
+  assert.equal(result.draft,undefined)
+  for(const patch of [{title:''},{role:'VIEWER'},{orderId:5},{card:null},{fields:null}]){
+    assert.throws(()=>recover({...task,...patch},ready))
+  }
+})
+test('409 CANCELLED clears only the matching newer draft',()=>{
+  const receipt={phase:'CANCELLED',draftId:ready.draftId,version:ready.version+1}
+  const result=recover(receipt,ready)
+  assert.equal(result.task,undefined)
+  assert.equal(result.draft,undefined)
+  assert.match(result.message,/已放弃/)
+  for(const patch of [{version:ready.version},{version:1.5},{draftId:ready.draftId+1},{version:undefined}]){
+    assert.throws(()=>recover({...receipt,...patch},ready))
+  }
+})
+test('409 editable snapshots still require newer versions and valid cards',()=>{
+  for(const old of [draft,ready]){
+    const next={...old,version:old.version+1}
+    assert.equal(recover(next,old).draft,next)
+    assert.throws(()=>recover(old,old))
+    assert.throws(()=>recover({...next,phase:'UNKNOWN'},old))
+    assert.throws(()=>recover({...next,card:null},old))
+    assert.throws(()=>recover(null,old))
   }
 })
