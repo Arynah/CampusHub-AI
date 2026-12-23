@@ -12,7 +12,7 @@ router.use((req, res, next) => {
 
 router.use('/drafts', require('./drafts.routes'));
 
-// D1: only OPEN tasks have a read-only mapping before workflow storage lands.
+// Both legacy and managed OPEN tasks are visible.
 router.get('/tasks', async (req, res, next) => {
   const { scope = 'public' } = req.query;
   const { traceId } = res.locals;

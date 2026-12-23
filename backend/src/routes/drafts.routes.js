@@ -21,4 +21,6 @@ router.get(
   respond(async (req, owner) => (await load(owner, Number(req.params.id))).snapshot),
 );
 
+router.post('/:id/actions', respond((req, owner) =>
+  require('../agent/publish').act(owner, Number(req.params.id), req.get('Idempotency-Key'), req.body)));
 module.exports = router;

@@ -1,0 +1,146 @@
+[
+  {
+    "name": "missing",
+    "actor": "P",
+    "path": "/v1/drafts/18/actions",
+    "key": "missing",
+    "body": {
+      "version": 1,
+      "cardId": "d18-v1",
+      "action": "PUBLISH"
+    },
+    "response": {
+      "traceId": "107806b5-e201-48c5-95cd-71cb38046728",
+      "reason": "INVALID_INPUT",
+      "code": 400,
+      "message": "请补齐并确认草稿",
+      "data": null
+    }
+  },
+  {
+    "name": "stale",
+    "actor": "P",
+    "path": "/v1/drafts/19/actions",
+    "key": "stale",
+    "body": {
+      "version": 1,
+      "cardId": "d19-v1",
+      "action": "PUBLISH"
+    },
+    "response": {
+      "traceId": "918ab766-a03a-4383-aa84-aa66a4eb81b0",
+      "reason": "STALE_VERSION",
+      "code": 409,
+      "message": "请重新获取草稿",
+      "data": null
+    }
+  },
+  {
+    "name": "forbidden",
+    "actor": "X",
+    "path": "/v1/drafts/19/actions",
+    "key": "forbidden",
+    "body": {
+      "version": 2,
+      "cardId": "d19-v2",
+      "action": "PUBLISH"
+    },
+    "response": {
+      "traceId": "8bf5c099-d53b-437e-b1ce-bf399d5810f8",
+      "reason": "FORBIDDEN",
+      "code": 403,
+      "message": "无权操作",
+      "data": null
+    }
+  },
+  {
+    "name": "publish",
+    "actor": "P",
+    "path": "/v1/drafts/19/actions",
+    "key": "publish",
+    "body": {
+      "version": 2,
+      "cardId": "d19-v2",
+      "action": "PUBLISH"
+    },
+    "response": {
+      "code": 200,
+      "message": "ok",
+      "traceId": "c32d53d5-763d-46d3-9cbe-e7806d0e80be",
+      "data": {
+        "taskId": 12,
+        "title": "北门代取快递",
+        "fields": {
+          "category": "ERRAND",
+          "subType": "EXPRESS",
+          "expressStation": "北门",
+          "location": "图书馆",
+          "packageCount": 2,
+          "rewardFen": 102,
+          "deadline": "2026-12-24T08:40:00.986Z",
+          "hideDorm": true
+        },
+        "phase": "OPEN",
+        "version": 1,
+        "role": "PUBLISHER",
+        "orderId": null,
+        "invitationId": null,
+        "selectedHelperId": null,
+        "candidates": [],
+        "card": {
+          "schemaVersion": 1,
+          "cardId": "t12-v1",
+          "kind": "PROGRESS",
+          "title": "北门代取快递",
+          "editable": [],
+          "actions": []
+        }
+      }
+    }
+  },
+  {
+    "name": "retry",
+    "actor": "P",
+    "path": "/v1/drafts/19/actions",
+    "key": "publish",
+    "body": {
+      "version": 2,
+      "cardId": "d19-v2",
+      "action": "PUBLISH"
+    },
+    "response": {
+      "code": 200,
+      "message": "ok",
+      "traceId": "94ca3ed7-a739-47cd-80d2-042ab96ddb85",
+      "data": {
+        "card": {
+          "kind": "PROGRESS",
+          "title": "北门代取快递",
+          "cardId": "t12-v1",
+          "actions": [],
+          "editable": [],
+          "schemaVersion": 1
+        },
+        "role": "PUBLISHER",
+        "phase": "OPEN",
+        "title": "北门代取快递",
+        "fields": {
+          "subType": "EXPRESS",
+          "category": "ERRAND",
+          "deadline": "2026-12-24T08:40:00.986Z",
+          "hideDorm": true,
+          "location": "图书馆",
+          "rewardFen": 102,
+          "packageCount": 2,
+          "expressStation": "北门"
+        },
+        "taskId": 12,
+        "orderId": null,
+        "version": 1,
+        "candidates": [],
+        "invitationId": null,
+        "selectedHelperId": null
+      }
+    }
+  }
+]
