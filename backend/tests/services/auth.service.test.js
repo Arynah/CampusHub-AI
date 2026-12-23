@@ -4,19 +4,18 @@ const AuthService = require('../../src/services/auth.service');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-// 教师归档不再提供校方校验或重置密码。覆盖现行登录入口的身份边界。
-describe('AuthService.login 身份格式', () => {
-  beforeEach(reset);
-  test('有效9位学号进入本地账号校验', async () => {
-    chain([]);
-    await expect(AuthService.login('241880001', 'test')).rejects.toMatchObject({ statusCode: 401 });
-    expect(require('../../src/config/db')._getPool().execute)
-      .toHaveBeenCalledWith(expect.stringContaining('student_id'), ['241880001']);
+describe('AuthService.verifySchoolIdentity', () => {
+  test('有效9位学号 → 通过', async () => {
+    const r = await AuthService.verifySchoolIdentity('241880001', 'test');
+    expect(r.verified).toBe(true);
   });
 
-  test.each(['12345678', '000000000'])('非法学号 %s → 400', async studentId => {
-    await expect(AuthService.login(studentId, 'test')).rejects.toMatchObject({ statusCode: 400 });
-    expect(require('../../src/config/db')._getPool().execute).not.toHaveBeenCalled();
+  test('非9位 → 失败', async () => {
+    expect((await AuthService.verifySchoolIdentity('12345678', 'pwd')).verified).toBe(false);
+  });
+
+  test('000000000 → 失败', async () => {
+    expect((await AuthService.verifySchoolIdentity('000000000', 'pwd')).verified).toBe(false);
   });
 });
 
@@ -86,10 +85,9 @@ describe('AuthService.login', () => {
   });
 });
 
-describe('当前设置密码入口', () => {
+describe('AuthService.resetPassword', () => {
   test('新密码<6位', async () => {
-    const UserService = require('../../src/services/user.service');
-    await expect(UserService.register({ studentId: '241880001', password: '12' }))
+    await expect(AuthService.resetPassword('241880001', 's', '12'))
       .rejects.toThrow('至少6位');
   });
 });

@@ -6,13 +6,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
-    "db:init": "node scripts/database.js init",
-    "db:stop": "node scripts/database.js stop",
-    "start:test": "node --env-file=.env.test src/index.js",
-    "smoke": "node scripts/smoke.js",
-    "test": "jest",
-    "db:migrate": "node scripts/database.js migrate",
-    "smoke:d2": "node scripts/d2-smoke.js"
+    "test": "jest"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -22,8 +16,7 @@
     "express-rate-limit": "^7.4.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.1",
-    "mysql2": "^3.11.0",
-    "zod": "4.6.7"
+    "mysql2": "^3.11.0"
   },
   "jest": {
     "testEnvironment": "node",

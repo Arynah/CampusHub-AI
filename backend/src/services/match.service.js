@@ -14,7 +14,7 @@ const strategies = {
    */
   async distance(userId) {
     const user = (await UserModel.findById(userId))[0];
-    if (!user || !user.dormitory) return strategies.time(userId);
+    if (!user || !user.dormitory) return time(userId);
 
     const rows = await TaskModel.list({
       status: 'OPEN', size: 50,
@@ -129,6 +129,7 @@ function formatForRecommend(row) {
       nickname: row.publisher_nickname,
       avatar: row.publisher_avatar,
       creditScore: row.publisher_credit_score,
+      dormitory: row.publisher_dormitory,
     },
   };
 }

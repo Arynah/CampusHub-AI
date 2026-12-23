@@ -1,7 +1,0 @@
-{
-  "code": 409,
-  "message": "任务已更新",
-  "reason": "STALE_VERSION",
-  "traceId": "demo-409",
-  "data": null
-}
