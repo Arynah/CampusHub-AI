@@ -34,16 +34,6 @@ const TaskModel = {
     );
   },
 
-  listOpenSummaries(publisherId) {
-    const mine = publisherId !== null;
-    return query(
-      `SELECT task_id AS taskId, title, 'OPEN' AS phase, 1 AS version
-       FROM task WHERE status = 'OPEN' ${mine ? 'AND publisher_id = ?' : ''}
-       ORDER BY publish_time DESC, task_id DESC`,
-      mine ? [publisherId] : [],
-    );
-  },
-
   // ==================== 列表查询（多条件 + 排序） ====================
 
   /**
@@ -120,11 +110,10 @@ const TaskModel = {
       time:     't.publish_time DESC',
       credit:   'u.credit_score DESC',
       distance: userDormitory
-        ? 'CASE WHEN u.dormitory = ? THEN 0 ELSE 1 END, t.publish_time DESC'
+        ? `CASE WHEN u.dormitory = '${userDormitory.replace(/'/g, "''")}' THEN 0 ELSE 1 END, t.publish_time DESC`
         : 't.publish_time DESC',
     };
-    const orderBy = Object.hasOwn(sortMap, sortBy) ? sortMap[sortBy] : sortMap.distance;
-    if (orderBy === sortMap.distance && userDormitory) values.push(userDormitory);
+    const orderBy = sortMap[sortBy] || sortMap.distance;
     sql += ` ORDER BY ${orderBy}`;
 
     sql += ' LIMIT ? OFFSET ?';
