@@ -1,6 +1,6 @@
 export class Fields {
-  category: string = 'ERRAND'
-  subType: string = 'EXPRESS'
+  category?: string | null = 'ERRAND'
+  subType: string | null = 'EXPRESS'
   expressStation: string | null = null
   packageCount: number | null = null
   location: string | null = null
@@ -9,6 +9,7 @@ export class Fields {
   hideDorm: boolean = true
 }
 export interface Patch {
+  subType?: string
   expressStation?: string | null
   packageCount?: number | null
   location?: string | null
@@ -47,8 +48,9 @@ export function safeInput(value: string): void {
 
 export function fen(value: string): number | null {
   if (!value) return null
-  if (!/^\d{1,6}(\.\d{1,2})?$/.test(value)) throw new Error('报酬请输入非负金额，最多两位小数')
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(value)) throw new Error('报酬请输入正数金额，最多两位小数')
   const parts = value.split('.')
+  if (Number(value) === 0) throw new Error('报酬至少为 0.01 元')
   return Number(parts[0]) * 100 + Number(((parts[1] ?? '') + '00').slice(0, 2))
 }
 
@@ -61,7 +63,8 @@ export function deadline(value: string): string | null {
   if (!value) return null
   const iso = value.replace(' ','T') + ':00+08:00'
   if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(value) || !Number.isFinite(Date.parse(iso)) ||
-    localTime(iso) !== value || Date.parse(iso) <= Date.now()) throw new Error('最晚送达请填有效的未来时间，如 2030-05-01 21:30')
+    localTime(iso) !== value || Date.parse(iso) <= Date.now()) throw new Error('最晚送达请填有效的未来时间，格式为 YYYY-MM-DD HH:mm')
+  if (Date.parse(iso) > Date.now() + 366 * 86400000) throw new Error('最晚送达须在未来一年内')
   return iso
 }
 
@@ -84,7 +87,7 @@ export class Editor {
     safeInput(this.location)
     if (this.station.trim() !== (f.expressStation ?? '')) p.expressStation = this.station.trim() || null
     if (this.location.trim() !== (f.location ?? '')) p.location = this.location.trim() || null
-    if (this.count && !/^[1-9]\d{0,3}$/.test(this.count)) throw new Error('件数请输入 1–9999 的整数')
+    if (this.count && !/^[1-9]\d{0,2}$/.test(this.count)) throw new Error('件数请输入 1–999 的整数')
     const count = this.count ? Number(this.count) : null
     if (count !== f.packageCount) p.packageCount = count
     if (this.time.trim() !== localTime(f.deadline)) p.deadline = deadline(this.time.trim())
@@ -103,13 +106,17 @@ export function validate(d: Draft, previous?: Draft): Draft {
     throw new Error('草稿格式不支持，请保留输入并联系服务端')
   }
   const f = d.fields
-  if (f.category !== 'ERRAND' || f.subType !== 'EXPRESS' || typeof f.hideDorm !== 'boolean' ||
+  const pending = d.phase === 'DRAFT' && d.missing.includes('subType') && f.subType === null &&
+    (f.category === undefined || f.category === null || f.category === 'ERRAND')
+  if ((!pending && (f.category !== 'ERRAND' || f.subType !== 'EXPRESS')) || typeof f.hideDorm !== 'boolean' ||
     (f.expressStation !== null && typeof f.expressStation !== 'string') ||
     (f.location !== null && typeof f.location !== 'string') ||
     (f.deadline !== null && (typeof f.deadline !== 'string' || !Number.isFinite(Date.parse(f.deadline)))) ||
-    (f.packageCount !== null && (!Number.isSafeInteger(f.packageCount) || f.packageCount < 1)) ||
-    (f.rewardFen !== null && (!Number.isSafeInteger(f.rewardFen) || f.rewardFen < 0))) throw new Error('草稿字段无效')
+    (f.packageCount !== null && (!Number.isSafeInteger(f.packageCount) || f.packageCount < 1 || f.packageCount > 999)) ||
+    (f.rewardFen !== null && (!Number.isSafeInteger(f.rewardFen) || f.rewardFen < 1 || f.rewardFen > 99999999))) throw new Error('草稿字段无效')
   if (previous && (previous.draftId !== d.draftId || previous.version >= d.version)) throw new Error('已忽略过期或无关草稿')
+  checkCard(d.card, d.phase)
+  if (d.phase === 'READY') checkPublic(f)
   return d
 }
 
@@ -141,7 +148,99 @@ export function simulate(old: Draft | undefined, turn: Turn): Draft {
   const ready = missing.length === 0
   const v = turn.version + 1
   const card: Card = { schemaVersion: 1, cardId: 'd17-v'+v, kind: ready ? 'PUBLISH_PREVIEW' : 'CLARIFY',
-    title: ready ? '请核对代取需求' : '还需要补充一些信息', actions: ['PATCH'],
+    title: ready ? '请核对代取需求' : '还需要补充一些信息', actions: ready ? ['PATCH','PUBLISH','DISCARD'] : ['PATCH','DISCARD'],
     editable: ['expressStation','location','deadline','rewardFen','packageCount'] }
   return {draftId: 17, version: v, phase: ready ? 'READY' : 'DRAFT', mode: 'rule', fields: f, missing: missing, card: card}
+}
+export interface Candidate {
+  helperId: number
+  nickname: string
+}
+export interface TaskView {
+  taskId: number
+  version: number
+  title: string
+  phase: string
+  orderId: number | null
+  role: string
+  fields: Fields
+  candidates: Candidate[]
+  selectedHelperId: number | null
+  card: Card
+}
+export interface DraftCommand {
+  action: string
+  version: number
+  cardId: string
+}
+export function checkCard(c: Card, phase: string): void {
+  const rules: Record<string,string> = {
+    DRAFT: 'CLARIFY PATCH DISCARD', READY: 'PUBLISH_PREVIEW PATCH DISCARD PUBLISH',
+    OPEN: 'PROGRESS APPLY INVITE RESPOND CANCEL', CHOOSING: 'CANDIDATES SELECT CANCEL',
+    PREVIEW: 'ORDER_PREVIEW BACK CONFIRM_ORDER', ACCEPTED: 'PROGRESS FINISH',
+    PENDING_CONFIRM: 'PROGRESS CONFIRM_DONE', COMPLETED: 'PROGRESS', CANCELLED: 'PROGRESS'
+  }
+  const rule = rules[phase]
+  const fields = ['expressStation','packageCount','deadline','location','rewardFen','hideDorm']
+  if (phase === 'DRAFT' || phase === 'READY') fields.push('category', 'subType', 'title')
+  if (!c || typeof rule !== 'string' || c.schemaVersion !== 1 || typeof c.cardId !== 'string' ||
+    !c.cardId.trim() || typeof c.title !== 'string' || !c.title.trim() || c.kind !== rule.split(' ')[0] ||
+    !Array.isArray(c.actions) || c.actions.some((a: string) => !rule.split(' ').slice(1).includes(a)) ||
+    !Array.isArray(c.editable) || c.editable.some((k: string) => !fields.includes(k))) {
+    throw new Error('卡片不受支持，请改用手填表单')
+  }
+}
+
+export function checkPublic(f: Fields): void {
+  if (!f || typeof f.location !== 'string' || !f.location.trim() ||
+    typeof f.expressStation !== 'string' || !f.expressStation.trim() ||
+    !f.deadline || !/T.*(Z|[+-]\d\d:\d\d)$/.test(f.deadline) || !Number.isFinite(Date.parse(f.deadline)) ||
+    !f.packageCount || !Number.isSafeInteger(f.packageCount) || f.packageCount < 1 || f.packageCount > 999 ||
+    f.rewardFen === null || !Number.isSafeInteger(f.rewardFen) || f.rewardFen < 1 || f.rewardFen > 99999999 ||
+    f.category !== 'ERRAND' || f.subType !== 'EXPRESS' || typeof f.hideDorm !== 'boolean') {
+    throw new Error('公开字段不完整，请重新核对')
+  }
+  safeInput(f.location)
+  safeInput(f.expressStation)
+}
+
+export function command(current: Draft, seen: Draft, action: string): DraftCommand {
+  if (current.draftId !== seen.draftId || current.version !== seen.version ||
+    current.card.cardId !== seen.card.cardId) throw new Error('旧卡片已失效')
+  validate(current)
+  if (!['PUBLISH','DISCARD'].includes(action) || !current.card.actions.includes(action)) {
+    throw new Error('当前卡片不允许此操作')
+  }
+  if (action === 'PUBLISH' && (!current.fields.deadline || Date.parse(current.fields.deadline) <= Date.now())) {
+    throw new Error('送达时间已过，请重新填写')
+  }
+  return { action: action, version: current.version, cardId: current.card.cardId }
+}
+
+export function publication(task: TaskView): TaskView {
+  if (!task || !Number.isSafeInteger(task.taskId) || task.taskId < 1 || !Number.isSafeInteger(task.version) ||
+    task.version < 1 || task.phase !== 'OPEN' || task.role !== 'PUBLISHER' || task.orderId !== null) {
+    throw new Error('发布回执异常，请核对任务列表')
+  }
+  checkCard(task.card, task.phase)
+  checkPublic(task.fields)
+  return task
+}
+
+export class Intent {
+  private body: string = ''
+  private key: string = ''
+  private active: boolean = false
+  pending(): boolean { return this.key !== '' }
+  begin(body: string, fresh: string): string {
+    if (this.active || (this.pending() && this.body !== body)) throw new Error('请先核对上次操作')
+    this.body = body
+    if (!this.key) this.key = fresh
+    this.active = true
+    return this.key
+  }
+  end(known: boolean): void {
+    this.active = false
+    if (known) this.key = ''
+  }
 }

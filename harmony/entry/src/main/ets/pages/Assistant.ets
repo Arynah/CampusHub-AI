@@ -1,5 +1,6 @@
 import { CampusApi } from '../services/CampusApi'
-import { Draft, Editor, Fields, Turn, localTime, safeInput, simulate, validate } from '../services/Draft'
+import { TaskCard } from './TaskCard'
+import { checkCard, Intent, TaskView, command, publication, Draft, Editor, Fields, Turn, localTime, safeInput, simulate, validate } from '../services/Draft'
 import { util } from '@kit.ArkTS'
 
 const GREEN: string = '#006D64'
@@ -20,6 +21,15 @@ export struct Assistant {
   @State info: string = ''
   @State history: string[] = []
   private api?: CampusApi
+  @State published: TaskView | undefined = undefined
+  @State processing: boolean = false
+  @State retry: string = ''
+  @State invalid: boolean = false
+  @State past: string[] = []
+  @State fault: string = ''
+  private intent: Intent = new Intent()
+  private fakeId: number = 1000
+  onPublished: (id: number, title: string) => void = () => {}
   private serial: number = 0
   private lastBody: string = ''
   private requestKey: string = ''
@@ -28,13 +38,104 @@ export struct Assistant {
 
   private cancel(): void {
     this.serial++
+    this.invalid = true
     this.api?.cancel()
     this.busy = false
     this.info = '已停止等待，原输入已保留。服务端可能已处理，请先核对。'
   }
 
+  private remember(): void {
+    const d = this.draft
+    if (d) this.past = this.past.concat(['已过期 · v' + d.version + ' · ' + d.card.title + ' · ' +
+      (d.fields.packageCount ?? '待定') + ' 件 · ' + (d.fields.rewardFen === null ? '报酬待定' : '¥' + (d.fields.rewardFen / 100).toFixed(2))]).slice(-3)
+  }
+
+  private clear(): void {
+    this.draft = undefined
+    this.text = ''
+    this.edit = new Editor(new Fields())
+    this.history = []
+    this.form = false
+    this.dirty = false
+    this.invalid = false
+    this.lastBody = ''
+    this.fault = ''
+    this.past = []
+  }
+
+  private async submit(seen: Draft, action: string): Promise<void> {
+    const d = this.draft
+    if (!d || this.busy || this.processing || this.invalid || this.dirty || this.text.trim()) return
+    let body = ''
+    try {
+      body = JSON.stringify(command(d, seen, action))
+    } catch (e) {
+      this.info = (e as Error).message
+      return
+    }
+    const id = ++this.serial
+    this.processing = true
+    this.info = ''
+    try {
+      const key = this.intent.begin(d.draftId + body, util.generateRandomUUID(true))
+      let task: TaskView | undefined = undefined
+      if (this.preview) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 350))
+        if (this.fault === 'timeout' && action === 'PUBLISH') {
+          this.fault = ''
+          throw new Error('模拟超时')
+        }
+        if (action === 'PUBLISH') {
+          task = {taskId: ++this.fakeId, version: 1, phase: 'OPEN', orderId: null,
+            title: d.fields.expressStation + '代取' + d.fields.packageCount + '件快递', role: 'PUBLISHER', fields: d.fields, candidates: [], selectedHelperId: null,
+            card: {schemaVersion: 1, cardId: 'mock-open', title: '模拟代取', kind: 'PROGRESS', actions: [], editable: []}}
+        }
+      } else {
+        const api = new CampusApi(this.host)
+        this.api = api
+        task = await api.draftAction(this.token, d.draftId, body, key)
+      }
+      if (this.serial !== id) return
+      if (action === 'PUBLISH') {
+        if (!task) throw new Error('缺少任务回执')
+        this.published = publication(task)
+        this.onPublished(task.taskId, task.title)
+      }
+      this.intent.end(true)
+      this.retry = ''
+      this.clear()
+      if (action === 'DISCARD') this.info = '草稿已放弃，未发布任务'
+    } catch (e) {
+      if (this.serial !== id) return
+      const message = (e as Error).message
+      const known = message.startsWith('HTTP 4')
+      this.intent.end(known)
+      this.retry = known ? '' : action
+      this.info = known ? message : '结果未知，请先核对广场。如需重试将沿用原请求编号。'
+      if (message.startsWith('HTTP 401')) this.logout()
+      if (message.startsWith('HTTP 409')) {
+        this.invalid = true
+        try {
+          const latest = await this.api!.readDraft(this.token, d.draftId)
+          if (this.serial !== id) return
+          validate(latest, d)
+          this.remember()
+          this.draft = latest
+          this.edit = new Editor(latest.fields)
+          this.invalid = false
+          this.info = '草稿版本已变化，请核对最新内容并重新确认'
+        } catch {
+          this.info = '旧卡已停用，请刷新或用手填表单修正'
+          this.form = true
+        }
+      }
+    } finally {
+      if (this.serial === id) this.processing = false
+    }
+  }
+
   private async send(): Promise<void> {
-    if (this.busy) return
+    if (this.busy || this.processing || this.retry) return
     const n = ++this.serial
     const before = this.draft
     const turn: Turn = { version: before?.version ?? 0 }
@@ -48,14 +149,12 @@ export struct Assistant {
           this.info = '没有变化'
           return
         }
+        if (!before || before.fields.subType === null) p.subType = 'EXPRESS'
         if (before && (!before.card.actions.includes('PATCH') ||
           Object.keys(p).some((key: string) => !before.card.editable.includes(key)))) {
           throw new Error('当前卡片不允许这项编辑，请通过对话修正')
         }
-        if (before || this.preview) turn.patch = p
-        else turn.text = '帮我代取快递，不公开宿舍号。' + (p.expressStation ? '取件站：' + p.expressStation : '') +
-          (p.packageCount ? '，' + p.packageCount + '件' : '') + (p.location ? '，交接点：' + p.location : '') +
-          (p.deadline ? '，最晚送达：' + p.deadline : '') + (p.rewardFen !== undefined && p.rewardFen !== null ? '，报酬' + p.rewardFen / 100 + '元' : '')
+        turn.patch = p
       } else {
         if (this.dirty) throw new Error('手填内容尚未保存，请先回表单保存或撤销')
         turn.text = this.text.trim()
@@ -85,7 +184,10 @@ export struct Assistant {
         }
       }
       if (this.serial !== n) return
+      this.invalid = true
       validate(next, before)
+      this.remember()
+      this.invalid = false
       this.draft = next
       this.requestKey = ''
       this.lastBody = ''
@@ -100,6 +202,8 @@ export struct Assistant {
       this.form = false
     } catch (err) {
       if (this.serial !== n) return
+      this.invalid = true
+      this.form = true
       this.info = (err as Error).message
       if (this.info.startsWith('HTTP 401')) this.logout()
     } finally {
@@ -119,11 +223,52 @@ export struct Assistant {
       if (this.preview) {
         Text('模拟数据 · 支持北门、件数、图书馆门口和元，时间请手填').fontColor(GREEN).fontSize(13)
       }
+      if (this.preview && !this.published && !this.processing && !this.busy && !this.retry) {
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
+          Button('非法卡').fontSize(13).backgroundColor(DARK).onClick(() => {
+            try {
+              checkCard({ schemaVersion: 1, kind: 'CLARIFY', title: '测试', cardId: 'bad', editable: [], actions: ['PUBLISH'] }, 'DRAFT')
+            } catch {
+              this.invalid = true
+              this.form = true
+              this.info = '非法动作已拦截，已切换到手填'
+            }
+          })
+          Button('模型停用').fontSize(13).backgroundColor(DARK).onClick(() => {
+            this.form = true
+            this.info = '模型不可用，请手填，原草稿已保留'
+          })
+          Button('旧卡').fontSize(13).backgroundColor(DARK).enabled(this.draft?.phase === 'READY' && !this.dirty && !this.form)
+            .onClick(() => {
+              const old = this.draft
+              if (!old) return
+              const next = simulate(old, { draftId: old.draftId, version: old.version,
+                patch: { rewardFen: (old.fields.rewardFen ?? 0) + 100 } })
+              this.remember()
+              this.draft = next
+              this.edit = new Editor(next.fields)
+              try {
+                command(next, old, 'PUBLISH')
+              } catch {
+                this.info = '报酬已增加 1 元，旧卡发布已拦截，请核对新版'
+              }
+            })
+          Button('超时').fontSize(13).backgroundColor(DARK).onClick(() => {
+            this.fault = 'timeout'
+            this.info = '下次发布模拟超时'
+          })
+        }
+        if (this.info) { Text(this.info).fontColor('#943721') }
+      }
+      if (this.published) {
+        TaskCard({ task: this.published })
+        Button('再写一条需求').backgroundColor(GREEN).onClick(() => { this.published = undefined })
+      } else {
       if (this.draft) {
         Column({ space: 8 }) {
         Text((this.draft.mode === 'rule' ? '规则模式' : '助手') + '   /   草稿 ' + this.draft.draftId + ' · v' + this.draft.version)
         .fontSize(13).fontColor(GREEN)
-        Text(this.draft.card.title).fontSize(19).fontWeight(FontWeight.Bold).fontColor(DARK)
+        Text(this.invalid ? '上次快照 · 已停用' : this.draft.card.title).fontSize(19).fontWeight(FontWeight.Bold).fontColor(DARK)
         Text('取件站   ' + (this.draft.fields.expressStation || '待补充') + '    ·    ' + (this.draft.fields.packageCount ?? '待补充') + ' 件').fontColor(DARK)
         Text('交接点   ' + (this.draft.fields.location || '待补充')).fontColor(DARK)
         Text('最晚送达   ' + (localTime(this.draft.fields.deadline) || '待补充')).fontColor(DARK)
@@ -131,10 +276,31 @@ export struct Assistant {
         Text((this.draft.phase === 'READY' ? '待确认，尚未发布' : '待补充') + (this.draft.fields.hideDorm ? '  ·  不公开宿舍号' : '')).fontColor(GREEN)
         }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor('#DBEFE8').borderRadius(16)
       }
+      if (this.draft && !this.invalid && !this.form && !this.busy) {
+        if (this.draft.phase === 'READY') {
+          Text('发布后，广场用户可见站点、件数、交接点、时间与报酬。请勿填写取件码。').fontSize(14).fontColor(DARK)
+          if (this.draft.card.actions.includes('PUBLISH') && this.retry !== 'DISCARD') {
+            Button(this.retry ? '核对后重试发布' : '确认发布需求').width('100%').backgroundColor(GREEN)
+              .enabled(!this.processing && !this.dirty && !this.text.trim())
+              .onClick(() => { if (this.draft) this.submit(this.draft, 'PUBLISH') })
+          }
+        }
+        if (this.draft.card.actions.includes('DISCARD') && this.retry !== 'PUBLISH') {
+          Button(this.retry ? '重试放弃草稿' : '放弃草稿').fontColor('#943721').backgroundColor(Color.Transparent)
+            .enabled(!this.processing && !this.dirty && !this.text.trim())
+            .onClick(() => { if (this.draft) this.submit(this.draft, 'DISCARD') })
+        }
+      }
+      if (this.past.length) {
+        Text(this.past[this.past.length - 1]).fontColor('#65777A').fontSize(12)
+      }
+      if (this.retry || this.processing) {
+        Text(this.processing ? '提交中…' : this.info).fontColor('#943721')
+      } else {
       Row() {
         Text(this.form ? '手填需求' : '对话修改').fontSize(18).fontColor(DARK).fontWeight(FontWeight.Bold)
         Blank()
-        Button(this.form ? '切换到对话' : '手填表单').fontColor(GREEN).backgroundColor(Color.Transparent)
+        Button(this.form ? '切换到对话' : '代取快递手填表单').fontColor(GREEN).backgroundColor(Color.Transparent)
           .enabled(!this.busy).onClick(() => { this.form = !this.form; this.info = '' })
       }.width('100%')
       if (this.form) {
@@ -160,9 +326,26 @@ export struct Assistant {
           .onChange((s: string) => { this.text = s })
         if (this.dirty) { Text('已保留手填内容，请先回表单保存或撤销').fontColor(GREEN) }
       }
+      if (this.preview && !this.form && !this.dirty) {
+        Button('模拟 · 补齐发布信息').fontColor(GREEN).backgroundColor('#DBEFE8').enabled(!this.busy)
+          .onClick(() => {
+            this.edit.station = '北门'
+            this.edit.count = '2'
+            this.edit.time = localTime(new Date(Date.now()+86400000).toISOString())
+            this.edit.reward = '10'
+            this.edit.location = '图书馆门口'
+            this.text = ''
+            this.form = true
+            this.send()
+          })
+
+      }
       if (this.info) { Text(this.info).fontColor('#A33224').fontSize(14) }
       Button(this.busy ? '停止等待' : (this.form ? '保存修改' : '发送')).width('100%').backgroundColor(GREEN)
         .onClick(() => { if (this.busy) this.cancel(); else this.send() })
+      }
+
+      }
     }.width('100%').backgroundColor(Color.White).borderRadius(20).padding(16)
   }
 }
