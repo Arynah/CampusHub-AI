@@ -210,7 +210,11 @@ struct Index {
       Button('退出').backgroundColor(Color.Transparent).fontColor(MUTED)
         .onClick(() => { this.reset() })
     }.width('100%')
-    Assistant({ preview: this.preview, token: this.sessionToken, host: this.host, logout: () => { this.reset() } })
+    Assistant({ preview: this.preview, token: this.sessionToken, host: this.host,
+      onPublished: (id: number, title: string) => {
+        const row: TaskSummary = { taskId: id, title: title, phase: 'OPEN' }
+        this.tasks = [row].concat(this.tasks.filter((item: TaskSummary) => item.taskId !== id))
+      }, logout: () => { this.reset() } })
       .visibility(this.tab === 2 ? Visibility.Visible : Visibility.None)
     if (this.tab === 1) {
       Column({ space: 12 }) {
