@@ -38,9 +38,13 @@ const TaskModel = {
     const mine = publisherId !== null;
     return query(
       `SELECT t.task_id AS taskId, title, COALESCE(f.phase,'OPEN') AS phase, COALESCE(f.version,1) AS version
-       FROM task t LEFT JOIN ai_flow f ON f.task_id=t.task_id WHERE status = 'OPEN' ${mine ? 'AND publisher_id = ?' : ''}
+       FROM task t LEFT JOIN ai_flow f ON f.task_id=t.task_id WHERE ${mine ? `(t.publisher_id=? OR f.selected_helper_id=?
+         OR (f.order_id IS NULL AND f.phase!='CANCELLED' AND (
+           EXISTS(SELECT 1 FROM ai_invitation i WHERE i.task_id=t.task_id AND i.helper_id=? AND i.state='PENDING')
+           OR EXISTS(SELECT 1 FROM ai_response r WHERE r.task_id=t.task_id AND r.helper_id=?))))`
+         : "t.status='OPEN' AND (f.phase IS NULL OR f.phase='OPEN')"}
        ORDER BY publish_time DESC, t.task_id DESC`,
-      mine ? [publisherId] : [],
+      mine ? Array(4).fill(publisherId) : [],
     );
   },
 
