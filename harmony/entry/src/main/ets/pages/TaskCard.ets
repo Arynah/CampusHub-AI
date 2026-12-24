@@ -9,7 +9,7 @@ export struct TaskCard {
     try {
       checkCard(this.task.card, this.task.phase)
       checkPublic(this.task.fields)
-      return this.task.role === 'PUBLISHER' && Array.isArray(this.task.candidates) &&
+      return ['PUBLISHER','HELPER','VIEWER'].includes(this.task.role) && Array.isArray(this.task.candidates) &&
         this.task.candidates.every((c: Candidate) => Number.isSafeInteger(c.helperId) && typeof c.nickname === 'string')
     } catch {
       return false
@@ -23,7 +23,7 @@ export struct TaskCard {
       } else {
         Text('任务 #' + this.task.taskId + '   ·   v' + this.task.version).fontColor('#006D64')
         if (this.task.card.kind === 'CANDIDATES') {
-          Text(this.task.candidates.length ? '已响应的同学' : '等待同学响应').fontSize(20)
+          Text(this.task.role !== 'PUBLISHER' ? '等待发布人选择' : this.task.candidates.length ? '已响应的同学' : '等待同学响应').fontSize(20)
           ForEach(this.task.candidates, (c: Candidate) => {
             Text(c.nickname).fontSize(16)
           })
@@ -33,7 +33,7 @@ export struct TaskCard {
           Text('最终确认后才会创建订单')
         } else {
           Text(this.task.phase === 'OPEN' ? '已发布，等待响应' : this.task.phase).fontSize(20)
-          Text('发布成功不会自动建单').fontSize(14)
+          Text(this.task.orderId ? '订单 #' + this.task.orderId : '尚未建单').fontSize(14)
         }
         Text(this.task.fields.expressStation + ' → ' + this.task.fields.location)
         Text(this.task.fields.packageCount + ' 件 · ¥' + ((this.task.fields.rewardFen ?? 0) / 100).toFixed(2))
