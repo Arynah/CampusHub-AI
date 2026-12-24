@@ -161,10 +161,10 @@ const OrderService = {
       cancel_reason: reason || null,
       cancel_by: cancelBy,
       cancel_time: new Date(),
-    });
+    }, order.managed ? order.status : null);
 
     // ── 恢复任务状态 ──
-    await TaskModel.updateStatus(order.task_id, 'OPEN');
+    await TaskModel.updateStatus(order.task_id, order.managed ? 'CANCELLED' : 'OPEN');
 
     // ── 信用分扣减 ──
     if (creditChange !== 0) {
@@ -268,7 +268,7 @@ const OrderService = {
     }
 
     // ── 更新订单 ──
-    await OrderModel.updateStatus(orderId, newStatus, extra);
+    await OrderModel.updateStatus(orderId, newStatus, extra, order.managed ? order.status : null);
 
     // ── 订单完成后的联动 ──
     if (newStatus === 'COMPLETED') {

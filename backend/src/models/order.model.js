@@ -11,7 +11,7 @@ const OrderModel = {
   async findById(orderId) {
     return query(
       `SELECT
-        o.*,
+        o.*, EXISTS(SELECT 1 FROM ai_flow f WHERE f.order_id=o.order_id) AS managed,
         -- 任务信息
         t.title        AS task_title,
         t.category     AS task_category,
@@ -125,7 +125,7 @@ const OrderModel = {
   },
 
   /** 更新订单状态 */
-  async updateStatus(orderId, status, extra = {}) {
+  async updateStatus(orderId, status, extra = {}, expectedPhase = null) {
     const sets = ['status = ?'];
     const values = [status];
 
@@ -135,7 +135,23 @@ const OrderModel = {
     }
 
     values.push(orderId);
-    return query(`UPDATE order_table SET ${sets.join(', ')} WHERE order_id = ?`, values);
+    const sql = `UPDATE order_table SET ${sets.join(', ')} WHERE order_id = ?`;
+    if (!expectedPhase) return query(sql, values);
+    return transaction(async conn => {
+      // Like handoff reads, lock the flow before the order.
+      const [[flow]] = await conn.execute(
+        'SELECT phase FROM ai_flow WHERE order_id=? FOR UPDATE', [orderId],
+      );
+      if (flow?.phase !== expectedPhase)
+        throw Object.assign(new Error('订单已更新，请刷新'), { statusCode: 409 });
+      const [result] = await conn.execute(sql + ' AND status=?', [...values, expectedPhase]);
+      if (!result.affectedRows)
+        throw Object.assign(new Error('订单已更新，请刷新'), { statusCode: 409 });
+      await conn.execute('UPDATE ai_flow SET phase=?,version=version+1 WHERE order_id=?',[status,orderId]);
+      if (['CANCELLED','COMPLETED'].includes(status))
+        await conn.execute('DELETE FROM ai_handoff WHERE order_id=?',[orderId]);
+      return result;
+    });
   },
 
   // ==================== 事务包装 ====================

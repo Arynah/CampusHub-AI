@@ -27,4 +27,29 @@ router.get('/tasks', async (req, res, next) => {
   }
 });
 
+function workflow(op) {
+  return async (req, res, next) => {
+    try {
+      const data = await require('../agent/workflow').run(
+        req.user.userId,
+        Number(req.params.id),
+        op,
+        req.body,
+        req.get('Idempotency-Key'),
+      );
+      const payload = { code: 200, message: 'ok', traceId: res.locals.traceId, data };
+      // Only this authorized one-field response may bypass the public JSON filter.
+      if (op === 'read') return res.type('json').send(JSON.stringify(payload));
+      res.json(payload);
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+router.get('/tasks/:id', workflow('detail'));
+router.post('/tasks/:id/actions', workflow('actions'));
+router.post('/tasks/:id/handoff', workflow('share'));
+router.get('/tasks/:id/handoff', workflow('read'));
+router.get('/tasks/:id/messages', workflow('messages'));
+
 module.exports = router;

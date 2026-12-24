@@ -97,4 +97,7 @@ data: {"taskId":81,"version":4}
 patch 允许 category=ERRAND、subType=EXPRESS、expressStation、packageCount、location、deadline、rewardFen、hideDorm、title，null 撤回。手动填写首轮可用 subType 明确代取。deadline 带时区，未来一年内，件数 1–999，金额 1–99999999 分。fields.title 为可编辑标题。missing 和 conflicts 指示待补充或确认项。mode 为 rule 或 cloud，fallbackReason 非空表示已降级。D2 仅保存草稿，卡片 PUBLISH 和 DISCARD 留待后续动作接口。禁止提交取件码、联系方式和具体门牌。
 
 ### D3 确认发布
-[请求](examples/publish.json) POST /api/v1/drafts/:id/actions，沿用认证和幂等头。PUBLISH 返回 [OPEN](examples/OPEN.json)，D4 前任务动作暂为空。DISCARD 返回 draftId、version、phase=CANCELLED。已发布草稿回读返回 OPEN 任务，已放弃回读返回取消结果。旧卡或已结束返回 409，缺项或时间失效返回 400，非本人返回 403。同一动作重试沿用原键。
+[请求](examples/publish.json) POST /api/v1/drafts/:id/actions，沿用认证和幂等头。PUBLISH 返回 [OPEN](examples/OPEN.json)，发布卡提供 INVITE 和 CANCEL。DISCARD 返回 draftId、version、phase=CANCELLED。已发布草稿回读返回 OPEN 任务，已放弃回读返回取消结果。旧卡或已结束返回 409，缺项或时间失效返回 400，非本人返回 403。同一动作重试沿用原键。
+
+### D4 协作
+新流程任务支持详情、邀请、申请、响应、预览、返回、确认、建单前取消和私密交接。[动作请求](examples/actions.json) 中的编号和版本仅示意，每次使用最新卡片。仅 P 可见候选。OPEN 可申请，CHOOSING 只选择已响应者，PREVIEW 时只允许返回或确认。交接仅限测试，POST 带独立幂等键，GET 仅当前订单接单人可读。消息与履约待后续接入。

@@ -40,7 +40,7 @@ async function publish(conn, owner, id, draft) {
   const { title, ...fields } = z.strictObject(shape).parse(draft.fields);
   return { taskId, title, fields, phase:'OPEN', version:1, role:'PUBLISHER',
     orderId:null, invitationId:null, selectedHelperId:null, candidates:[],
-    card:{schemaVersion:1,cardId:'t'+taskId+'-v1',kind:'PROGRESS',title,editable:[],actions:[]} };
+    card:{schemaVersion:1,cardId:'t'+taskId+'-v1',kind:'PROGRESS',title,editable:[],actions:['INVITE','CANCEL']} };
 }
 
 async function act(owner,id,key,body) {
