@@ -1,3 +1,4 @@
+import { Snapshot } from './Workflow'
 import { Draft, DraftSnapshot, TaskView } from './Draft'
 import { http } from '@kit.NetworkKit'
 import { Envelope, Account, Registration, Session, TaskSummary, decode, sessionOf, summaries } from './Contract'
@@ -7,6 +8,10 @@ export const DEFAULT_HOST: string = 'http://127.0.0.1:13100'
 export class CampusApi {
   private active?: http.HttpRequest
   cancel(): void { this.active?.destroy(); this.active = undefined }
+  async workflow(token: string, id: number, body: string = '', key: string = ''): Promise<Snapshot> {
+    const result = await this.request('/api/v1/tasks/' + id + (body ? '/actions' : ''), token, body, key)
+    return result.data as Object as Snapshot
+  }
   async turn(token: string, body: string, key: string): Promise<Draft> {
     const response = await this.request('/api/v1/drafts/turn', token, body, key)
     return response.data as Object as Draft

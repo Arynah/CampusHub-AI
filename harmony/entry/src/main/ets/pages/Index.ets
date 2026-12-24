@@ -1,3 +1,4 @@
+import { WorkflowPanel } from './WorkflowPanel'
 import { Assistant } from './Assistant'
 import { CampusApi, DEFAULT_HOST } from '../services/CampusApi'
 import { Account, Registration, Session, TaskSummary } from '../services/Contract'
@@ -27,6 +28,7 @@ struct Index {
   @State problem: string = ''
   @State userId: number = 0
   @State nameLabel: string = ''
+  @State target: string = ''
   @State tab: number = 0
   @State tasks: TaskSummary[] = []
   private sessionToken: string = ''
@@ -44,6 +46,7 @@ struct Index {
     this.gender = ''
     this.college = ''
     this.campus = ''
+    this.target = ''
     this.tasks = []
     this.tab = 0
     this.preview = false
@@ -204,6 +207,8 @@ struct Index {
         .fontColor(this.tab === 2 ? Color.White : MUTED).onClick(() => { this.tab = 2 })
       Button('广场').backgroundColor(this.tab === 0 ? TEAL : Color.Transparent)
         .fontColor(this.tab === 0 ? Color.White : MUTED).onClick(() => { this.tab = 0 })
+      Button('协作').backgroundColor(this.tab === 3 ? TEAL : Color.Transparent)
+        .fontColor(this.tab === 3 ? Color.White : MUTED).onClick(() => { this.tab = 3 })
       Button('个人').backgroundColor(this.tab === 1 ? TEAL : Color.Transparent)
         .fontColor(this.tab === 1 ? Color.White : MUTED).onClick(() => { this.tab = 1 })
       Blank()
@@ -216,6 +221,8 @@ struct Index {
         this.tasks = [row].concat(this.tasks.filter((item: TaskSummary) => item.taskId !== id))
       }, logout: () => { this.reset() } })
       .visibility(this.tab === 2 ? Visibility.Visible : Visibility.None)
+    WorkflowPanel({target:$target,preview:this.preview,host:this.host,token:this.sessionToken,
+      logout:() => { this.reset() }}).visibility(this.tab === 3 ? Visibility.Visible : Visibility.None)
     if (this.tab === 1) {
       Column({ space: 12 }) {
         Text(this.nameLabel).fontSize(24).fontWeight(FontWeight.Bold).fontColor(INK)
