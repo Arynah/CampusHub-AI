@@ -212,12 +212,14 @@ export struct Assistant {
       this.dirty = false
       this.history = this.history.concat([this.form ? '已保存表单修改' : (turn.text ?? '')]).slice(-4)
       if (!this.form) this.text = ''
-      this.form = false
+      this.form = !!next.fallbackReason
+      if (next.fallbackReason) this.info = '智能提取已降级，草稿已保留，请手动核对'
     } catch (err) {
       if (this.serial !== n) return
       this.invalid = true
       this.form = true
       this.info = (err as Error).message
+      if (!this.info.startsWith('HTTP')) this.info = '已切换手填，保留原草稿。' + this.info
       if (this.info.startsWith('HTTP 401')) this.logout()
     } finally {
       if (n === this.serial) this.busy = false
