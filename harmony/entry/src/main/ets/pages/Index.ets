@@ -221,7 +221,7 @@ struct Index {
         this.tasks = [row].concat(this.tasks.filter((item: TaskSummary) => item.taskId !== id))
       }, logout: () => { this.reset() } })
       .visibility(this.tab === 2 ? Visibility.Visible : Visibility.None)
-    WorkflowPanel({target:$target,preview:this.preview,host:this.host,token:this.sessionToken,
+    WorkflowPanel({account:this.userId,expired:() => { this.reset(); this.problem = '登录已过期，请重新登录' },target:$target,preview:this.preview,host:this.host,token:this.sessionToken,
       logout:() => { this.reset() }}).visibility(this.tab === 3 ? Visibility.Visible : Visibility.None)
     if (this.tab === 1) {
       Column({ space: 12 }) {

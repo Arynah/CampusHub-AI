@@ -31,6 +31,7 @@ export interface Draft {
   missing: string[]
   phase: string
   mode: string
+  fallbackReason?: string | null
   card: Card
 }
 export interface Turn {
