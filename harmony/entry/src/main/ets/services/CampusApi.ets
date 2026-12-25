@@ -1,3 +1,4 @@
+import { Message, Thread, messages } from './Events'
 import { Snapshot } from './Workflow'
 import { Draft, DraftSnapshot, TaskView } from './Draft'
 import { http } from '@kit.NetworkKit'
@@ -66,6 +67,17 @@ export class CampusApi {
   }
   async login(form: Account): Promise<Session> {
     return sessionOf(await this.request('/api/auth/login', '', JSON.stringify(form)))
+  }
+  async mine(token: string): Promise<TaskSummary[]> {
+    return summaries(await this.request('/api/v1/tasks?scope=mine',token))
+  }
+  async thread(token: string,id: number): Promise<Message[]> {
+    const result = await this.request('/api/v1/tasks/'+id+'/messages',token)
+    return messages(id,(result.data as Object as Thread).items)
+  }
+  async sendMessage(token: string,id: number,text: string,key: string): Promise<Message> {
+    const result = await this.request('/api/v1/tasks/'+id+'/messages',token,JSON.stringify({text:text}),key)
+    return messages(id,[result.data as Object as Message])[0]
   }
   async tasks(token: string, v1: boolean): Promise<TaskSummary[]> {
     return summaries(await this.request(v1 ? '/api/v1/tasks?scope=public' : '/api/tasks', token))

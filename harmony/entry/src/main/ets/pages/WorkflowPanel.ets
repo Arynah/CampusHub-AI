@@ -1,3 +1,10 @@
+import { common } from '@kit.AbilityKit'
+import { LiveConnection } from '../services/LiveConnection'
+import { LocalStore } from '../services/LocalStore'
+import { TaskSummary } from '../services/Contract'
+import { Message, messages } from '../services/Events'
+import { safeInput } from '../services/Draft'
+import { Chat } from './Chat'
 import { util } from '@kit.ArkTS'
 import { CampusApi } from '../services/CampusApi'
 import { Intent, Candidate } from '../services/Draft'
@@ -22,7 +29,120 @@ export struct WorkflowPanel {
   private api?: CampusApi
   private closed: boolean = false
 
+  account: number = 0
+  expired: () => void = () => {}
+  @StorageProp('campusActive') @Watch('lifecycle') active: boolean = true
+  @State status: string = ''
+  @State mine: TaskSummary[] = []
+  @State rows: Message[] = []
+  @State text: string = ''
+  @State sending: boolean = false
+  private live?: LiveConnection
+  private store?: LocalStore
+  private readSerial: number = 0
+  private reader?: CampusApi
+  private sender?: CampusApi
+  private generation: number = 0
+  private messageKey: string = ''
+  private last: string = ''
+
+  private lifecycle(): void {
+    if (this.closed || this.preview) return
+    this.generation++
+    if (this.active) this.live?.start()
+    else {
+      this.live?.stop()
+      this.reader?.cancel()
+      this.sender?.cancel()
+      this.sending = false
+    }
+  }
+
+  private readable(t: Snapshot): boolean {
+    return !!t.orderId && (t.role === 'PUBLISHER' ||
+      (t.role === 'HELPER' && t.selectedHelperId === this.account))
+  }
+
+  private async refresh(): Promise<void> {
+    const g = this.generation
+    const serial = ++this.readSerial
+    const api = new CampusApi(this.host)
+    this.reader = api
+    const mine = await api.mine(this.token)
+    if (g !== this.generation || serial !== this.readSerial) throw new Error('同步已中断')
+    this.mine = mine
+    const id = this.task?.taskId
+    if (!id) return
+    if (this.busy || this.sending) throw new Error('操作中')
+    let detailLoaded = false
+    try {
+      const t = verify(await api.workflow(this.token,id),id)
+      if (g !== this.generation || serial !== this.readSerial) throw new Error('同步已中断')
+      this.task = t
+      detailLoaded = true
+      const rows: Message[] = this.readable(t) ? await api.thread(this.token,id) : []
+      if (g !== this.generation || serial !== this.readSerial) throw new Error('同步已中断')
+      this.rows = rows
+    } catch (e) {
+      if (g !== this.generation || serial !== this.readSerial) throw new Error('同步已中断')
+      const msg = (e as Error).message
+      if (detailLoaded && msg.startsWith('HTTP 404')) {
+        this.rows = []
+        this.note = '会话服务暂未开放'
+        throw new Error(msg)
+      }
+      if (!/^HTTP (403|404)/.test(msg)) throw new Error(msg)
+      this.choose('')
+      this.note = '任务已不可访问'
+    }
+  }
+
+  private choose(value: string): void {
+    this.generation++
+    this.target = value
+    this.task = undefined
+    this.rows = []
+    this.text = ''
+    this.last = ''
+    this.note = ''
+  }
+
+  private async send(): Promise<void> {
+    const t = this.task
+    const text = this.text.trim()
+    if (!t || this.sending || this.busy || !text || !this.readable(t)) return
+    const g = ++this.generation
+    this.sending = true
+    this.note = ''
+    try {
+      safeInput(text)
+      if (text !== this.last) {
+        this.messageKey = util.generateRandomUUID(true)
+        this.last = text
+      }
+      this.sender = new CampusApi(this.host)
+      const row = await this.sender.sendMessage(this.token,t.taskId,text,this.messageKey)
+      if (g !== this.generation) return
+      this.rows = messages(t.taskId,this.rows.concat([row]))
+      this.text = ''
+      this.last = ''
+    } catch (e) {
+      if (g !== this.generation) return
+      this.note = (e as Error).message
+      if (this.note.startsWith('HTTP 401')) this.expired()
+      if (this.note.startsWith('HTTP 403')) this.choose('')
+    } finally {
+      if (g === this.generation) this.sending = false
+    }
+  }
+
   aboutToAppear(): void {
+    if (!this.preview) {
+      this.store = new LocalStore(this.getUIContext().getHostContext() as common.UIAbilityContext,this.host,this.account)
+      this.live = new LiveConnection(this.host,this.token,this.store,() => this.refresh(),
+        (s:string) => { this.status = s },() => this.expired())
+      this.lifecycle()
+    }
     if (this.preview) {
       this.helper = '2'
       this.target = '81'
@@ -31,6 +151,13 @@ export struct WorkflowPanel {
   }
   aboutToDisappear(): void {
     this.closed = true
+    this.generation++
+    this.live?.stop()
+    this.store?.clear()
+    this.reader?.cancel()
+    this.sender?.cancel()
+    this.rows = []
+    this.text = ''
     this.api?.cancel()
   }
 
@@ -41,6 +168,8 @@ export struct WorkflowPanel {
       this.note = '请输入任务编号'
       return
     }
+    this.generation++
+    this.reader?.cancel()
     this.busy = true
     this.note = ''
     let body = this.retry
@@ -84,7 +213,16 @@ export struct WorkflowPanel {
       if (msg.startsWith('HTTP 4')) this.task = undefined
       if (msg.startsWith('HTTP 401')) this.logout()
     } finally {
-      if (!this.closed) this.busy = false
+      if (!this.closed) {
+        this.busy = false
+        if (!this.preview && this.task && this.readable(this.task)) {
+          this.refresh().catch((err: Error) => {
+            if (this.closed) return
+            if (err.message.startsWith('HTTP 401')) this.expired()
+            else if (!this.note && err.message !== '同步已中断') this.note = '会话同步失败，请稍后重试'
+          })
+        }
+      }
     }
   }
 
@@ -97,11 +235,16 @@ export struct WorkflowPanel {
           this.note = ''
         })
       } else {
+        Text(this.status).fontColor('#006D64')
+        ForEach(this.mine,(item:TaskSummary) => {
+          Button('#'+item.taskId+' '+item.title).enabled(!this.busy && !this.retry && !this.sending)
+            .onClick(() => { this.choose(String(item.taskId)); this.run() })
+        },(item:TaskSummary) => JSON.stringify(item))
         Row() {
           TextInput({text:this.target,placeholder:'任务编号'}).type(InputType.Number).layoutWeight(1)
-            .onChange((s:string) => { this.target = s; this.task = undefined })
+            .onChange((s:string) => { this.choose(s) })
           Button('读取 / 刷新').onClick(() => { this.run() })
-        }.enabled(!this.busy && !this.retry)
+        }.enabled(!this.busy && !this.retry && !this.sending)
       }
       if (this.note) { Text(this.note).fontColor('#963B21') }
       if (this.busy) { Text('同步中…') }
@@ -110,6 +253,9 @@ export struct WorkflowPanel {
       } else if (this.task && this.task.taskId === Number(this.target)) {
         Text(this.task.role === 'PUBLISHER' ? '发布人视角' : '接单方视角').fontColor('#006D64')
         TaskCard({task:this.task})
+        if (!this.preview && this.readable(this.task)) {
+          Chat({rows:this.rows,pending:this.sending || this.busy,text:$text,account:this.account,send:() => { this.send() }})
+        }
         Column({space:8}) {
           if (allowed(this.task,'INVITE')) {
             TextInput({text:this.helper,placeholder:'接单人用户 ID'}).type(InputType.Number)
