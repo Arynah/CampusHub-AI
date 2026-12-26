@@ -6,6 +6,8 @@ const instruction = [
 ].join('');
 
 async function propose(input) {
+  const metrics = require('./metrics').context.getStore();
+  if (metrics) metrics.model = process.env.DEEPSEEK_MODEL || 'deepseek-flash';
   const key = process.env.DEEPSEEK_API_KEY;
   if (!key?.trim()) throw new Error('NO_KEY');
   const response = await fetch('https://api.deepseek.com/chat/completions', {
@@ -26,6 +28,7 @@ async function propose(input) {
   });
   if (!response.ok) throw new Error('HTTP_' + response.status);
   const payload = await response.json();
+  if (metrics && Number.isSafeInteger(payload.usage?.total_tokens)) metrics.tokens = payload.usage.total_tokens;
   return JSON.parse(payload.choices[0].message.content);
 }
 module.exports = { propose };

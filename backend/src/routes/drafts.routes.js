@@ -14,7 +14,10 @@ function respond(action) {
 
 router.post(
   '/turn',
-  respond((req, owner) => turn(owner, req.get('Idempotency-Key'), req.body)),
+  respond(async (req, owner) => {
+    const metrics = require('../agent/metrics');
+    return metrics.measure(req.res.locals.traceId, () => turn(owner, req.get('Idempotency-Key'), req.body));
+  }),
 );
 router.get(
   '/:id',

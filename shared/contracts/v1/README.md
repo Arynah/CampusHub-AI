@@ -101,3 +101,7 @@ patch 允许 category=ERRAND、subType=EXPRESS、expressStation、packageCount�
 
 ### D4 协作
 新流程任务支持详情、邀请、申请、响应、预览、返回、确认、建单前取消和私密交接。[动作请求](examples/actions.json) 中的编号和版本仅示意，每次使用最新卡片。仅 P 可见候选。OPEN 可申请，CHOOSING 只选择已响应者，PREVIEW 时只允许返回或确认。交接仅限测试，POST 带独立幂等键，GET 仅当前订单接单人可读。消息与履约待后续接入。
+
+### D5 消息和事件
+消息按任务隔离，仅 ACCEPTED、IN_PROGRESS、PENDING_CONFIRM 的实际订单双方可用。正文去首尾空白后 1–500 字符，拒绝敏感信息。POST 使用幂等键，消息不改变任务版本。时间为 UTC。
+事件 ID 是十进制字符串，按账号保存，切换账号关闭旧流并移除旧游标。首次连接、跨账号、超过最近 256 条补放窗口或游标无效时，收到 sync.reset 后重新读取 mine 和当前会话，再保存该 id。每 15 秒发送注释心跳。事件只作刷新提示。见[示例](examples/events.txt)。

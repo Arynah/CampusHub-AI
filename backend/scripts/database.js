@@ -15,14 +15,14 @@ async function migrate(conn, database) {
   const [[row]] = await conn.query('SELECT DATABASE() AS db');
   if (row.db !== database) throw new Error('Wrong schema');
   await conn.query('SELECT max_acceptors FROM task LIMIT 0');
-  const ddl = ['002-drafts.sql','003-workflow.sql','004-invitation.sql'].map(f => fs.readFileSync(path.join(infra, f), 'utf8')).join('\n');
+  const ddl = ['002-drafts.sql','003-workflow.sql','004-invitation.sql','005-sync.sql'].map(f => fs.readFileSync(path.join(infra, f), 'utf8')).join('\n');
   for (const sql of ddl.split(';').map(s => s.trim()).filter(Boolean)) {
-    if (!/^CREATE TABLE IF NOT EXISTS ai_(draft|turn|flow|response|action|event|handoff|invitation) \(/.test(sql)) throw new Error('Invalid migration');
+    if (!/^CREATE TABLE IF NOT EXISTS ai_(draft|turn|flow|response|action|event|handoff|invitation|feed|cursor|chat) \(/.test(sql)) throw new Error('Invalid migration');
     await conn.query(sql);
   }
   await conn.query('SELECT id, owner_id, version, snapshot, sources FROM ai_draft LIMIT 0');
   await conn.query('SELECT owner_id, request_key, digest, result FROM ai_turn LIMIT 0');
-  console.log(database, '002/003/004 checked');
+  console.log(database, '002/003/004/005 checked');
 }
 
 async function main() {

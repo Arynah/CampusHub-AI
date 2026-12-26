@@ -35,8 +35,8 @@ async function publish(conn, owner, id, draft) {
   const task = taskData(draft.fields, owner, Date.now());
   const { insertId: taskId } = await Task.create(task, conn);
   await conn.execute('INSERT INTO ai_flow(task_id,draft_id) VALUES(?,?)',[taskId,id]);
-  await conn.execute('INSERT INTO ai_event(actor,kind,payload) VALUES(?,?,?)',
-    [owner,'task.changed',JSON.stringify({taskId,version:1})]);
+  await require('./events').append(async (sql,args)=>(await conn.execute(sql,args))[0],
+    [owner],'task.changed',{taskId,version:1});
   const { title, ...fields } = z.strictObject(shape).parse(draft.fields);
   return { taskId, title, fields, phase:'OPEN', version:1, role:'PUBLISHER',
     orderId:null, invitationId:null, selectedHelperId:null, candidates:[],

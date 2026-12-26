@@ -50,6 +50,8 @@ router.get('/tasks/:id', workflow('detail'));
 router.post('/tasks/:id/actions', workflow('actions'));
 router.post('/tasks/:id/handoff', workflow('share'));
 router.get('/tasks/:id/handoff', workflow('read'));
-router.get('/tasks/:id/messages', workflow('messages'));
+router.get('/events', require('../agent/events').stream);
+router.get('/tasks/:id/messages', require('../agent/chat').handle);
+router.post('/tasks/:id/messages', require('../agent/chat').handle);
 
 module.exports = router;
