@@ -15,7 +15,7 @@ npm.cmd run smoke:d2
 npm.cmd run smoke:d2 -- --cloud
 ```
 
-最后一条需要本地 .env.test 中的 DEEPSEEK_API_KEY，并会产生两次真实推理请求。MODEL_MODE 默认 rule。单独联调时在 backend 使用 `npm.cmd run start:test`。需云端时只在当前终端先设置 `$env:MODEL_MODE='cloud'`，可用 DEEPSEEK_MODEL 覆盖默认 deepseek-flash。不要将凭证发给客户端。服务不可达、无密钥、超时或输出校验失败时，检查 mode=rule 和 fallbackReason。手动 patch 也返回 rule，fallbackReason 为空。
+最后一条会向 DeepSeek 发送合成样本并产生 API 费用。密钥可由当前终端环境变量提供，或由本机未跟踪的 backend/.env.test 加载。详见[DeepSeek 接入和排查](../../backend/README.md#deepseek)。
 
 B 从 [D1 登录](day1.md) 获取 Bearer，向 `POST /api/v1/drafts/turn` 依次发送以下请求，每轮换 Idempotency-Key。将 7 替换为实际 draftId，使用服务端最新 version。网络重试须保留原键和相同内容。
 
