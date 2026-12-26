@@ -94,7 +94,7 @@ data: {"taskId":81,"version":4}
 
 携带 Bearer 和 POST 专用 Idempotency-Key（1–128 位字母数字及 . _ : -）。首轮 version=0 可用 text 或 patch，后续传已返回的 draftId、version。相同键及内容重放首次结果，新修改换键。跨账号 403，旧版本或键冲突 409。见 [撤回金额](examples/turn.json)。
 
-patch 允许 category=ERRAND、subType=EXPRESS、expressStation、packageCount、location、deadline、rewardFen、hideDorm、title，null 撤回。手动填写首轮可用 subType 明确代取。deadline 带时区，未来一年内，件数 1–999，金额 1–99999999 分。fields.title 为可编辑标题。missing 和 conflicts 指示待补充或确认项。mode 为 rule 或 cloud，fallbackReason 非空表示已降级。D2 仅保存草稿，卡片 PUBLISH 和 DISCARD 留待后续动作接口。禁止提交取件码、联系方式和具体门牌。
+patch 允许 category=ERRAND、subType=EXPRESS、expressStation、packageCount、location、deadline、rewardFen、hideDorm、title，null 撤回。手动填写首轮可用 subType 明确代取。deadline 带时区，未来一年内，件数 1–999，金额 1–99999999 分。fields.title 为可编辑标题。missing 和 conflicts 指示待补充或确认项。mode 为 rule、cloud 或 local（本机 QLoRA），手填仍用 rule。见[本地模式样例](examples/local.json)。本地异常只回退规则，fallbackReason 非空表示已降级。D2 仅保存草稿，卡片 PUBLISH 和 DISCARD 留待后续动作接口。禁止提交取件码、联系方式和具体门牌。
 
 ### D3 确认发布
 [请求](examples/publish.json) POST /api/v1/drafts/:id/actions，沿用认证和幂等头。PUBLISH 返回 [OPEN](examples/OPEN.json)，发布卡提供 INVITE 和 CANCEL。DISCARD 返回 draftId、version、phase=CANCELLED。已发布草稿回读返回 OPEN 任务，已放弃回读返回取消结果。旧卡或已结束返回 409，缺项或时间失效返回 400，非本人返回 403。同一动作重试沿用原键。
@@ -105,3 +105,6 @@ patch 允许 category=ERRAND、subType=EXPRESS、expressStation、packageCount�
 ### D5 消息和事件
 消息按任务隔离，仅 ACCEPTED、IN_PROGRESS、PENDING_CONFIRM 的实际订单双方可用。正文去首尾空白后 1–500 字符，拒绝敏感信息。POST 使用幂等键，消息不改变任务版本。时间为 UTC。
 事件 ID 是十进制字符串，按账号保存，切换账号关闭旧流并移除旧游标。首次连接、跨账号、超过最近 256 条补放窗口或游标无效时，收到 sync.reset 后重新读取 mine 和当前会话，再保存该 id。每 15 秒发送注释心跳。事件只作刷新提示。见[示例](examples/events.txt)。
+
+### D6 履约与评价
+沿用任务动作接口。ACCEPTED 只向实际 H 提供 FINISH，PENDING_CONFIRM 只向 P 提供 CONFIRM_DONE。使用当前卡片、版本与幂等键，见[完成请求](examples/finish.json)。新流程订单禁止旧 complete 入口。COMPLETED 后 POST /api/reviews，成功 HTTP 201，旧接口响应 code 为 200。重复评价 409。

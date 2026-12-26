@@ -105,8 +105,8 @@ const MessageModel = {
   // ==================== 更新 ====================
 
   /** 标记单条已读 */
-  markRead(messageId) {
-    return query('UPDATE message SET is_read = 1 WHERE message_id = ?', [messageId]);
+  markRead(messageId, actor) {
+    return query('UPDATE message SET is_read = 1 WHERE message_id = ? AND receiver_id = ?', [messageId,actor]);
   },
 
   /** 标记所有未读为已读 */

@@ -8,8 +8,8 @@ const ReviewModel = {
   // ==================== 评价 CRUD ====================
 
   /** 创建评价 */
-  create(review) {
-    return query(
+  create(review, run = query) {
+    return run(
       `INSERT INTO review
          (order_id, reviewer_id, target_user_id, star,
           punctual_score, communication_score, completion_score, content)

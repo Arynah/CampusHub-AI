@@ -7,3 +7,5 @@
 - `npm test -- --runInBand` 跑离线单测。
 - `npm run smoke` 独占 3100，在专用测试库跑真实接口并保留联调数据。
 - [B 的联调步骤](../docs/agent/day1.md) · [基线与实测记录](../docs/agent/baseline.md)
+
+本地 QLoRA 使用 MODEL_MODE=local，启动与三路评测见[联调说明](../docs/agent/day6-local.md)。

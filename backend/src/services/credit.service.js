@@ -2,7 +2,7 @@ const ReviewModel = require('../models/review.model');
 const UserModel = require('../models/user.model');
 const OrderModel = require('../models/order.model');
 const MessageService = require('./message.service');
-const { query } = require('../config/db');
+const { query, transaction } = require('../config/db');
 
 // 信用分规则 (UR-35)
 const STAR_SCORE_MAP = { 5: 5, 4: 2, 3: 0, 2: -10, 1: -20 };
@@ -29,7 +29,10 @@ const CreditService = {
     const { orderId, star, punctualScore, communicationScore, completionScore, content } = data;
 
     // ── 校验星级 ──
-    if (!star || star < 1 || star > 5) {
+    if (!Number.isSafeInteger(orderId) || orderId<1 || !Number.isInteger(star) ||
+      [star,punctualScore,communicationScore,completionScore].some(v=>v!==undefined &&
+        (!Number.isInteger(v)||v<1||v>5)) || (content!=null &&
+        (typeof content!=='string'||content.length>500||require('../agent/policy').sensitive.test(content.normalize('NFKC'))))) {
       throw Object.assign(new Error('星级评分范围为1-5'), { statusCode: 400 });
     }
 
@@ -61,16 +64,23 @@ const CreditService = {
     }
 
     // ── 创建评价 ──
-    const result = await ReviewModel.create({
+    const result = await transaction(async conn=>{
+      const run=async(sql,args)=>(await conn.execute(sql,args))[0];
+      const [locked]=await run('SELECT status,publisher_id,receiver_id FROM order_table WHERE order_id=? FOR UPDATE',[orderId]);
+      if(locked?.status!=='COMPLETED'||locked.publisher_id!==order.publisher_id||locked.receiver_id!==order.receiver_id)
+        throw Object.assign(new Error('订单已变化'),{statusCode:409});
+      const inserted=await ReviewModel.create({
       orderId, reviewerId, targetUserId, star,
       punctualScore: punctualScore || 3,
       communicationScore: communicationScore || 3,
       completionScore: completionScore || 3,
       content: content || null,
-    });
+    },run);
 
     // ── 更新信用分 ──
-    await this._applyReviewScore(targetUserId, star, punctualScore, communicationScore, completionScore, orderId);
+    await this._applyReviewScore(targetUserId, star, punctualScore, communicationScore, completionScore, orderId,run);
+      return inserted;
+    });
 
     // ── 通知被评价者 ──
     MessageService.sendSystemNotification({
@@ -230,8 +240,8 @@ const CreditService = {
   /**
    * 应用评价对信用分的影响
    */
-  async _applyReviewScore(userId, star, punctual, communication, completion, orderId) {
-    const users = await UserModel.findById(userId);
+  async _applyReviewScore(userId, star, punctual, communication, completion, orderId, run) {
+    const users = await run('SELECT credit_score,punctuality_score,communication_score,completion_score FROM user WHERE user_id=? FOR UPDATE',[userId]);
     if (users.length === 0) return;
 
     const u = users[0];
@@ -245,7 +255,7 @@ const CreditService = {
     const newTotal = Math.max(0, Math.min(1000, u.credit_score + totalChange));
 
     // 更新 user 表
-    await query(
+    await run(
       `UPDATE user SET credit_score = ?, punctuality_score = ?,
          communication_score = ?, completion_score = ?
        WHERE user_id = ?`,
@@ -253,7 +263,7 @@ const CreditService = {
     );
 
     // 写入信用流水
-    await query(
+    await run(
       `INSERT INTO credit_record (user_id, change_value, reason, related_id)
        VALUES (?, ?, ?, ?)`,
       [userId, totalChange, `订单#${orderId} 获得${star}星评价`, orderId],
@@ -261,7 +271,7 @@ const CreditService = {
 
     // 低分冻结检查
     if (newTotal < 200) {
-      await UserModel.setStatus(userId, 'FROZEN');
+      await run("UPDATE user SET status='FROZEN' WHERE user_id=?",[userId]);
     }
   },
 

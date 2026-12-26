@@ -6,7 +6,7 @@ const path = require('node:path');
 const db = require('../src/config/db');
 const { start } = require('../src/index');
 const cloud = process.argv.includes('--cloud');
-process.env.MODEL_MODE = cloud ? 'cloud' : 'rule';
+process.env.MODEL_MODE = cloud ? 'cloud' : (process.argv.includes('--local') || process.argv.includes('--offline-local')) ? 'local' : 'rule';
 const base = 'http://127.0.0.1:3100/api';
 let calls = 0;
 async function http(route, token, body, key, expected = 200) {
@@ -104,6 +104,13 @@ async function verify() {
   assert.equal((await http(get, p)).data.version, 6);
   assert.deepEqual(await counts(), before);
   console.log('passed', calls, 'requests, before=after', before);
+  if (process.argv.includes('--local')) assert.deepEqual([a.data.mode,b.data.mode],['local','local']);
+  if (process.argv.includes('--offline-local')) {
+    for (const response of [a,b]) {
+      assert.equal(response.data.mode,'rule');
+      assert.equal(response.data.fallbackReason,'INVALID_OR_UNAVAILABLE');
+    }
+  }
   if (cloud) assert.deepEqual([a.data.mode, b.data.mode], ['cloud', 'cloud']);
 }
 

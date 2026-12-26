@@ -124,8 +124,9 @@ const MessageService = {
   },
 
   /** 标记单条已读 */
-  async markAsRead(messageId) {
-    await MessageModel.markRead(messageId);
+  async markAsRead(messageId, actor) {
+    const result=await MessageModel.markRead(messageId,actor);
+    if(!result.affectedRows) throw Object.assign(new Error('消息不可访问'),{statusCode:403});
     return true;
   },
 
