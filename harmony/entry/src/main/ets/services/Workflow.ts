@@ -1,5 +1,5 @@
 import type { TaskView, Candidate } from './Draft'
-import { Fields, checkCard, checkPublic } from './Draft'
+import { Fields, safeInput, checkCard, checkPublic } from './Draft'
 
 export interface Snapshot extends TaskView {
   invitationId: number | null
@@ -31,7 +31,11 @@ export function verify(t: Snapshot, id: number): Snapshot {
 }
 
 export function allowed(t: Snapshot, op: string): boolean {
-  if (!t.card.actions.includes(op) || t.orderId !== null) return false
+  if (!t.card.actions.includes(op)) return false
+  if (t.orderId !== null) {
+    return positive(t.orderId) && ((op === 'FINISH' && t.role === 'HELPER' && positive(t.selectedHelperId) && t.phase === 'ACCEPTED') ||
+      (op === 'CONFIRM_DONE' && t.role === 'PUBLISHER' && t.phase === 'PENDING_CONFIRM'))
+  }
   if (t.role === 'PUBLISHER') {
     return (op === 'INVITE' && t.phase === 'OPEN') || (op === 'SELECT' && t.phase === 'CHOOSING') ||
       (t.phase === 'PREVIEW' && (op === 'BACK' || op === 'CONFIRM_ORDER'))
@@ -48,7 +52,7 @@ export function actionFor(t: Snapshot, op: string, helper: number = 0, accepted?
     if (typeof accepted !== 'boolean') throw new Error('请明确是否同意')
     a.invitationId = t.invitationId!
     a.accepted = accepted
-  } else if (op !== 'BACK' && op !== 'APPLY') {
+  } else if (['INVITE','SELECT','CONFIRM_ORDER'].includes(op)) {
     if (!positive(helper) || (op !== 'INVITE' && !t.candidates.some((c: Candidate) => c.helperId === helper)) ||
       (op === 'CONFIRM_ORDER' && helper !== t.selectedHelperId)) throw new Error('请核对接单人编号')
     a.helperId = helper
@@ -72,7 +76,8 @@ export class DemoFlow {
     f.rewardFen = 1000
     const phase = this.phase
     const actions: string[] = phase === 'OPEN' ? (owner ? (this.invited ? [] : ['INVITE']) :
-      [this.invited ? 'RESPOND' : 'APPLY']) : !owner ? [] :
+      [this.invited ? 'RESPOND' : 'APPLY']) : phase === 'ACCEPTED' && !owner ? ['FINISH'] :
+      phase === 'PENDING_CONFIRM' && owner ? ['CONFIRM_DONE'] : !owner ? [] :
       phase === 'CHOOSING' ? ['SELECT'] : phase === 'PREVIEW' ? ['BACK','CONFIRM_ORDER'] : []
     const candidates: Candidate[] = []
     if (owner && this.candidate) candidates.push({helperId: 2,nickname:'演示同学'})
@@ -102,8 +107,41 @@ export class DemoFlow {
     } else if (a.action === 'CONFIRM_ORDER') {
       this.order = 901
       this.phase = 'ACCEPTED'
+    } else if (a.action === 'FINISH') {
+      this.phase = 'PENDING_CONFIRM'
+    } else if (a.action === 'CONFIRM_DONE') {
+      this.phase = 'COMPLETED'
     }
     this.version++
     return this.view(owner)
   }
+}
+
+export function targetId(value: string): number {
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : 0
+}
+
+export function canReview(t: Snapshot, user: number): boolean {
+  return t.phase === 'COMPLETED' && positive(t.orderId) && positive(user) &&
+    (t.role === 'PUBLISHER' || (t.role === 'HELPER' && t.selectedHelperId === user))
+}
+
+export interface Review {
+  orderId: number
+  star: number
+  punctualScore: number
+  communicationScore: number
+  completionScore: number
+  content: string
+}
+
+export function reviewFor(t: Snapshot, user: number, scores: number[], content: string): Review {
+  verify(t,t.taskId)
+  if (!canReview(t,user)) throw new Error('只有已完成订单的双方可以评价')
+  if (scores.length !== 4 || scores.some((n:number) => !Number.isInteger(n) || n < 1 || n > 5))
+    throw new Error('请为四项分别选择 1 至 5 星')
+  if (content.length > 500) throw new Error('评价最多 500 字')
+  safeInput(content)
+  return {orderId:t.orderId!,star:scores[0],punctualScore:scores[1],communicationScore:scores[2],
+    completionScore:scores[3],content:content.trim()}
 }

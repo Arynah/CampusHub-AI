@@ -8,11 +8,92 @@ import { Chat } from './Chat'
 import { util } from '@kit.ArkTS'
 import { CampusApi } from '../services/CampusApi'
 import { Intent, Candidate } from '../services/Draft'
-import { Snapshot, DemoFlow, allowed, actionFor, verify } from '../services/Workflow'
+import { Snapshot, canReview, reviewFor, DemoFlow, allowed, actionFor, verify } from '../services/Workflow'
 import { TaskCard } from './TaskCard'
 
 @Component
 export struct WorkflowPanel {
+  @StorageProp('requestedTask') @Watch('openRequested') requested: string = ''
+  @Prop wide: boolean = false
+  @Link tab: number
+  @State scores: number[] = [0,0,0,0]
+  @State comment: string = ''
+  @State reviewed: string[] = []
+  @State syncTime: string = ''
+  @State eventId: string = ''
+  private openRequested(): void {
+    if (!this.requested || this.preview || this.closed) return
+    this.tab = 3
+    if (this.busy || this.retry || this.sending) {
+      this.note = '请先处理当前操作，再打开任务'
+      return
+    }
+    this.choose(this.requested)
+    AppStorage.setOrCreate('requestedTask','')
+    this.run()
+  }
+
+  private actor(): number {
+    return this.preview ? (this.owner ? 1 : 2) : this.account
+  }
+
+  private reviewKey(t: Snapshot): string {
+    return this.actor() + '/' + t.orderId
+  }
+
+  private async submitReview(): Promise<void> {
+    const t = this.task
+    if (!t || this.busy || this.closed || this.reviewed.includes(this.reviewKey(t))) return
+    this.busy = true
+    this.note = ''
+    const key = this.reviewKey(t)
+    try {
+      const review = reviewFor(t,this.actor(),this.scores,this.comment)
+      if (!this.preview) {
+        this.api = new CampusApi(this.host)
+        await this.api.review(this.token,review)
+      }
+      if (this.closed) return
+      this.reviewed = this.reviewed.concat([key])
+      this.comment = ''
+    } catch (e) {
+      if (this.closed) return
+      const msg = (e as Error).message
+      if (msg.startsWith('HTTP 401')) this.expired()
+      else if (msg.startsWith('HTTP 409')) {
+        this.reviewed = this.reviewed.concat([key])
+        this.note = '此订单已评价，无需重复提交'
+      } else this.note = msg
+    } finally {
+      if (!this.closed) this.busy = false
+    }
+  }
+
+  @Builder
+  evaluation() {
+    if (this.task && canReview(this.task,this.actor())) {
+      if (this.reviewed.includes(this.reviewKey(this.task))) {
+        Text(this.preview ? '模拟评价已记录' : '已评价').fontColor('#006D64')
+      } else {
+        Text('评价本次协作').fontSize(20).fontWeight(FontWeight.Bold)
+        ForEach(['总体','准时','沟通','完成度'],(label:string,i:number) => {
+          Row() {
+            Text(label).layoutWeight(1).fontColor('#152F39')
+            Rating({rating:this.scores[i],indicator:false}).stars(5).stepSize(1).width('65%').height(36)
+              .accessibilityText(label + '评分').onChange((n:number) => {
+                const next = this.scores.slice()
+                next[i] = n
+                this.scores = next
+              })
+          }.width('100%')
+        })
+        TextArea({text:this.comment,placeholder:'选填，请勿包含隐私信息'}).maxLength(500)
+          .onChange((s:string) => { this.comment = s })
+        Button('提交评价').onClick(() => { this.submitReview() })
+      }
+    }
+  }
+
   @Link target: string
   preview: boolean = false
   host: string = ''
@@ -59,7 +140,7 @@ export struct WorkflowPanel {
   }
 
   private readable(t: Snapshot): boolean {
-    return !!t.orderId && (t.role === 'PUBLISHER' ||
+    return ['ACCEPTED','PENDING_CONFIRM'].includes(t.phase) && !!t.orderId && (t.role === 'PUBLISHER' ||
       (t.role === 'HELPER' && t.selectedHelperId === this.account))
   }
 
@@ -71,6 +152,7 @@ export struct WorkflowPanel {
     const mine = await api.mine(this.token)
     if (g !== this.generation || serial !== this.readSerial) throw new Error('同步已中断')
     this.mine = mine
+    this.syncTime = new Date().toLocaleTimeString()
     const id = this.task?.taskId
     if (!id) return
     if (this.busy || this.sending) throw new Error('操作中')
@@ -99,6 +181,8 @@ export struct WorkflowPanel {
 
   private choose(value: string): void {
     this.generation++
+    this.scores = [0,0,0,0]
+    this.comment = ''
     this.target = value
     this.task = undefined
     this.rows = []
@@ -140,8 +224,9 @@ export struct WorkflowPanel {
     if (!this.preview) {
       this.store = new LocalStore(this.getUIContext().getHostContext() as common.UIAbilityContext,this.host,this.account)
       this.live = new LiveConnection(this.host,this.token,this.store,() => this.refresh(),
-        (s:string) => { this.status = s },() => this.expired())
+        (s:string) => { this.status = s },() => this.expired(),(id:string) => { this.eventId = id })
       this.lifecycle()
+      this.openRequested()
     }
     if (this.preview) {
       this.helper = '2'
@@ -201,6 +286,10 @@ export struct WorkflowPanel {
       }
       if (this.closed) return
       this.task = verify(next,id)
+      if (!this.readable(next)) {
+        this.text = ''
+        this.rows = []
+      }
       this.intent.end(true)
       this.retry = ''
     } catch (err) {
@@ -227,15 +316,18 @@ export struct WorkflowPanel {
   }
 
   build() {
-    Column({space:10}) {
+    Flex({direction:this.wide ? FlexDirection.Row : FlexDirection.Column,alignItems:ItemAlign.Start}) {
+      Column({space:10}) {
       if (this.preview) {
         Button(this.owner ? '切换到接单人 #2' : '切换到发布人').onClick(() => {
+          this.scores = [0,0,0,0]
+          this.comment = ''
           this.owner = !this.owner
           this.task = this.demo.view(this.owner)
           this.note = ''
         })
       } else {
-        Text(this.status).fontColor('#006D64')
+        Text(this.status + '  ' + this.syncTime + (this.eventId ? ' · 事件 ' + this.eventId : '')).fontColor('#006D64')
         ForEach(this.mine,(item:TaskSummary) => {
           Button('#'+item.taskId+' '+item.title).enabled(!this.busy && !this.retry && !this.sending)
             .onClick(() => { this.choose(String(item.taskId)); this.run() })
@@ -246,6 +338,8 @@ export struct WorkflowPanel {
           Button('读取 / 刷新').onClick(() => { this.run() })
         }.enabled(!this.busy && !this.retry && !this.sending)
       }
+      }.width(this.wide ? '39%' : '100%').padding(6)
+      Column({space:10}) {
       if (this.note) { Text(this.note).fontColor('#963B21') }
       if (this.busy) { Text('同步中…') }
       if (this.retry) {
@@ -257,6 +351,13 @@ export struct WorkflowPanel {
           Chat({rows:this.rows,pending:this.sending || this.busy,text:$text,account:this.account,send:() => { this.send() }})
         }
         Column({space:8}) {
+          if (allowed(this.task,'FINISH') && this.task.selectedHelperId === this.actor()) {
+            Button('提交完成').onClick(() => { this.run('FINISH') })
+          }
+          if (allowed(this.task,'CONFIRM_DONE')) {
+            Button('确认已收到并完成订单').onClick(() => { this.run('CONFIRM_DONE') })
+          }
+          this.evaluation()
           if (allowed(this.task,'INVITE')) {
             TextInput({text:this.helper,placeholder:'接单人用户 ID'}).type(InputType.Number)
               .onChange((s:string) => { this.helper = s })
@@ -284,6 +385,7 @@ export struct WorkflowPanel {
           }
         }.enabled(!this.busy)
       }
-    }.padding(14).width('100%').backgroundColor(Color.White).borderRadius(16)
+      }.width(this.wide ? '61%' : '100%').padding(6)
+    }.padding(10).width('100%').backgroundColor(Color.White).borderRadius(16)
   }
 }

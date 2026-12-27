@@ -13,9 +13,11 @@ export class LiveConnection {
   private store: LocalStore
   private refresh: () => Promise<void>
   private status: (s:string) => void
+  private applied: (id:string) => void
   private logout: () => void
   constructor(host: string, token: string, store: LocalStore, refresh: () => Promise<void>,
-    status: (s:string) => void, logout: () => void) {
+    status: (s:string) => void, logout: () => void, applied: (id:string) => void) {
+    this.applied = applied
     this.host = host
     this.token = token
     this.store = store
@@ -58,6 +60,7 @@ export class LiveConnection {
         if (epoch !== this.epoch) return
         if (id) {
           this.store.save(id)
+          this.applied(id)
           cursor = id
           this.store.record().catch(() => {})
         }

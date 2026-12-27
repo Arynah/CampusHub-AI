@@ -32,7 +32,8 @@ export struct TaskCard {
           Text('接单人：' + (this.task.candidates.find((c: Candidate) => c.helperId === this.task.selectedHelperId)?.nickname ?? '待核对'))
           Text('最终确认后才会创建订单')
         } else {
-          Text(this.task.phase === 'OPEN' ? '已发布，等待响应' : this.task.phase).fontSize(20)
+          Text(this.task.phase === 'OPEN' ? '已发布，等待响应' : this.task.phase === 'ACCEPTED' ? '履约中' :
+            this.task.phase === 'PENDING_CONFIRM' ? '等待发布人确认' : this.task.phase === 'COMPLETED' ? '订单已完成' : '已取消').fontSize(20)
           Text(this.task.orderId ? '订单 #' + this.task.orderId : '尚未建单').fontSize(14)
         }
         Text(this.task.fields.expressStation + ' → ' + this.task.fields.location)
