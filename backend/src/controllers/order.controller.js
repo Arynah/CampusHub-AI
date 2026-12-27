@@ -72,7 +72,7 @@ const OrderController = {
   // GET /api/orders/:orderId
   async getOrderDetail(req, res, next) {
     try {
-      const order = await OrderService.getOrderDetail(Number(req.params.orderId));
+      const order = await OrderService.getOrderDetail(Number(req.params.orderId), req.user.userId);
 
       res.json({
         code: 200,

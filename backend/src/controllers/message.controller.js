@@ -30,7 +30,7 @@ const MessageController = {
   // PUT /api/messages/:messageId/read —— 标记单条已读
   async markRead(req, res, next) {
     try {
-      await MessageService.markAsRead(Number(req.params.messageId));
+      await MessageService.markAsRead(Number(req.params.messageId), req.user.userId);
       res.json({ code: 200, message: 'marked read', data: null });
     } catch (err) { next(err); }
   },

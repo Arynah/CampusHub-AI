@@ -1,0 +1,14 @@
+[
+ ["地点","从南门拿四件快递，送到体育馆",{"expressStation":"南门","location":"体育馆","packageCount":4},["deadline","rewardFen"]],
+ ["地点","在西门取一个包裹，送到食堂",{"expressStation":"西门","location":"食堂","packageCount":1},["deadline"]],
+ ["改口","从三件改成两件",{"packageCount":2},["location"]],
+ ["金额","报酬十二块钱",{"rewardFen":1200},["packageCount"]],
+ ["金额","给你6.50元",{"rewardFen":650},["location"]],
+ ["省略","图书馆门口",{"expressStation":"图书馆门口"},["rewardFen"]],
+ ["冲突","五件，七件",{},["packageCount"]],
+ ["冲突","给八块，给九块",{},["rewardFen"]],
+ ["撤销","删除数量",{"packageCount":null,"rewardFen":500},["packageCount"]],
+ ["撤销","金额先不定",{"rewardFen":null,"packageCount":2},["rewardFen"]],
+ ["地点","取件站：东门，交接点：体育馆，四件",{"expressStation":"东门","location":"体育馆","packageCount":4},["deadline"]],
+ ["时间","明天上午十点前送到北门",{"location":"北门","deadline":"2026-12-25T02:00:00.000Z"},["packageCount"]]
+]

@@ -193,3 +193,147 @@ test('修改件数不覆盖取件点，随后可删除件数', async () => {
   const cleared = await apply('删掉件数', changed);
   expect(cleared.snapshot.fields.packageCount == null).toBe(true);
 });
+
+test('labelled pickup and delivery fields survive punctuation normalization', async () => {
+  const result = await apply('取件站：北门，交接点：图书馆，3件');
+  expect(result.snapshot.fields).toMatchObject({
+    expressStation: '北门',
+    location: '图书馆',
+    packageCount: 3,
+  });
+});
+
+describe('local QLoRA', () => {
+  beforeEach(() => {
+    process.env.MODEL_MODE = 'local';
+    process.env.DEEPSEEK_API_KEY = 'unused-test-key';
+  });
+
+  test('accepts grounded candidates from loopback without credentials', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'x-extractor': 'qlora' }),
+      json: async () => ({
+        set: { packageCount: 2 },
+        clear: [],
+        conflicts: [],
+        evidence: { packageCount: '两件' },
+      }),
+    });
+    const result = await apply('两件');
+    expect(result.snapshot.mode).toBe('local');
+    expect(result.sources.packageCount).toBe('model');
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:8001/extract');
+    expect(options.redirect).toBe('error');
+    expect(Object.keys(options.headers)).toEqual(['Content-Type']);
+    expect(JSON.parse(options.body)).toEqual({ text: '两件', fields: {}, question: '' });
+  });
+
+  test.each(['wrong-engine', 'timeout', '502', 'invalid', 'ungrounded'])(
+    'falls back without cloud: %s',
+    async (kind) => {
+      global.fetch.mockImplementation(async () => {
+        if (kind === 'timeout') throw Object.assign(new Error(), { name: 'TimeoutError' });
+        return {
+          ok: kind !== '502',
+          status: 502,
+          headers: new Headers({ 'x-extractor': kind === 'wrong-engine' ? 'rules' : 'qlora' }),
+          json: async () =>
+            kind === 'invalid'
+              ? { action: 'PUBLISH' }
+              : {
+                  set: { packageCount: kind === 'ungrounded' ? 5 : 2 },
+                  clear: [],
+                  conflicts: [],
+                  evidence: { packageCount: '两件' },
+                },
+        };
+      });
+      const result = await apply('两件');
+      expect(result.snapshot.mode).toBe('rule');
+      expect(result.snapshot.fields.packageCount).toBe(2);
+      expect(result.snapshot.fallbackReason).toBeTruthy();
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test('manual patches and private inputs never reach the model', async () => {
+    await apply({ packageCount: 2 });
+    await expect(apply('取件码请保密')).rejects.toThrow();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(['local', 'cloud'])('hybrid routing %s', (engine) => {
+  beforeEach(() => {
+    process.env.MODEL_MODE = engine;
+    process.env.DEEPSEEK_API_KEY = 'unused-test-key';
+  });
+  test.each([
+    [
+      '从南门拿四件快递，送到体育馆',
+      { packageCount: 4, expressStation: '南门', location: '体育馆' },
+      [],
+    ],
+    [
+      '取件站：北门，交接点：图书馆，3件',
+      { expressStation: '北门', location: '图书馆', packageCount: 3 },
+      [],
+    ],
+    ['删除金额，改成三件', { rewardFen: null, packageCount: 3 }, []],
+    ['五件，七件，八元', { rewardFen: 800 }, ['packageCount']],
+    ['从西门取快递，从东门取快递，三件', { packageCount: 3 }, ['expressStation']],
+    ['金额先不定，删除数量', { rewardFen: null, packageCount: null }, []],
+    ['清空报酬，五元，改成三件', { packageCount: 3 }, ['rewardFen']],
+  ])('keeps all grounded clauses: %s', async (text, expected, conflicts) => {
+    const prior = await apply({ packageCount: 2, rewardFen: 500 });
+    const result = await apply(text, prior);
+    expect(result.snapshot.fields).toMatchObject(expected);
+    expect(result.snapshot.conflicts).toEqual(conflicts);
+    expect(result.snapshot.fallbackReason).toBeNull();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+  test('unknown clause can still contribute a field without overriding withdrawal', async () => {
+    const answer = {
+      set: { location: '图书馆' },
+      evidence: { location: '图书馆' },
+      clear: [],
+      conflicts: ['rewardFen'],
+    };
+    global.fetch.mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'x-extractor': 'qlora' }),
+      json: async () =>
+        engine === 'local'
+          ? answer
+          : { choices: [{ message: { content: JSON.stringify(answer) } }] },
+    });
+    const result = await apply('删除金额，图书馆碰面吧', await apply({ rewardFen: 500 }));
+    expect(result.snapshot.fields).toMatchObject({ rewardFen: null, location: '图书馆' });
+    expect(result.sources.location).toBe('model');
+    expect(result.snapshot.mode).toBe(engine);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+  test('unlabelled locations never trigger the two-role shortcut', async () => {
+    const result = await apply('北门和图书馆，三件');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(result.snapshot.fields.location).toBeNull();
+    expect(result.snapshot.fields.expressStation).toBeNull();
+  });
+  test('a spurious model conflict cannot erase an explicit single amount', async () => {
+    const answer = { set: {}, clear: [], evidence: {}, conflicts: ['rewardFen'] };
+    global.fetch.mockResolvedValue({
+      ok: true, headers: new Headers({ 'x-extractor': 'qlora' }),
+      json: async () => engine === 'local' ? answer : { choices: [{message:{content:JSON.stringify(answer)}}] },
+    });
+    const result = await apply('十块钱');
+    expect(result.snapshot.fields.rewardFen).toBe(1000);
+    expect(result.snapshot.conflicts).toEqual([]);
+  });
+  test('negated withdrawal does not clear prior amount', async () => {
+    const result = await apply('不要删除金额', await apply({ rewardFen: 500 }));
+    expect(result.snapshot.fields.rewardFen).toBe(500);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+});

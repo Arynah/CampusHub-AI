@@ -32,7 +32,7 @@ function loadEnvironment() {
 function serverConfig(env) {
   if (env.PORT !== '3100') throw new Error('Expected PORT=3100');
   if (!env.JWT_SECRET || env.JWT_SECRET.trim().length < 32) throw new Error('Missing or short JWT_SECRET');
-  if (!['rule', 'cloud'].includes(env.MODEL_MODE)) throw new Error('Invalid MODEL_MODE');
+  if (!['rule', 'cloud', 'local'].includes(env.MODEL_MODE)) throw new Error('Invalid MODEL_MODE');
   return { port: Number(env.PORT), modelMode: env.MODEL_MODE };
 }
 

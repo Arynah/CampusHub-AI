@@ -5,8 +5,21 @@ const instruction = [
   '不要重述旧值，不猜测，不补全被遮盖内容。下课时间不是截止时间。不得生成身份、操作或确认。',
 ].join('');
 
-async function propose(input) {
+async function propose(input, engine = 'cloud') {
   const metrics = require('./metrics').context.getStore();
+  if (engine === 'local') {
+    if (metrics) metrics.model = 'local-qlora';
+    const response = await fetch('http://127.0.0.1:8001/extract', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(3000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) throw new Error('HTTP_' + response.status);
+    if (response.headers.get('x-extractor') !== 'qlora') throw new Error('WRONG_ENGINE');
+    return response.json();
+  }
   if (metrics) metrics.model = process.env.DEEPSEEK_MODEL || 'deepseek-flash';
   const key = process.env.DEEPSEEK_API_KEY;
   if (!key?.trim()) throw new Error('NO_KEY');

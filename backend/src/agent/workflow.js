@@ -11,6 +11,8 @@ const params = {
   BACK: {},
   CONFIRM_ORDER: { helperId: id },
   CANCEL: {},
+  FINISH: {},
+  CONFIRM_DONE: {},
 };
 const schema = z.discriminatedUnion(
   'action',
@@ -52,12 +54,15 @@ function view(t, actor) {
   const actions = owner
     ? {
         OPEN: ['INVITE', 'CANCEL'],
+        PENDING_CONFIRM: ['CONFIRM_DONE'],
         CHOOSING: ['SELECT', 'CANCEL'],
         PREVIEW: ['BACK', 'CONFIRM_ORDER'],
       }[phase] || []
-    : phase === 'OPEN'
-      ? [invitationId ? 'RESPOND' : 'APPLY']
-      : [];
+    : helper && phase === 'ACCEPTED'
+      ? ['FINISH']
+      : phase === 'OPEN'
+        ? [invitationId ? 'RESPOND' : 'APPLY']
+        : [];
   const kind = { CHOOSING: 'CANDIDATES', PREVIEW: 'ORDER_PREVIEW' }[phase] || 'PROGRESS';
   return {
     taskId,
@@ -94,6 +99,19 @@ async function change(q, t, actor, b) {
   const card = view(t, actor).card;
   if (b.version !== t.version || b.cardId !== card.cardId) conflict();
   if (!card.actions.includes(b.action)) deny();
+  if (['FINISH', 'CONFIRM_DONE'].includes(b.action)) {
+    if (!t.order_id || t.status !== 'IN_PROGRESS') conflict();
+    const result = await require('../services/order.service').completeOrder(t.order_id, actor, {
+      q,
+      t,
+    });
+    await q('UPDATE ai_flow SET phase=?,version=version+1 WHERE task_id=?', [result.status, n]);
+    await require('./events').append(q, [t.publisher_id, t.selected_helper_id], 'task.changed', {
+      taskId: n,
+      version: t.version + 1,
+    });
+    return view(await load(q, n), actor);
+  }
   if (t.status !== 'OPEN' || t.order_id) conflict();
   if (expired(t.snapshot.fields.deadline, b.action)) conflict();
   let phase = t.phase,
@@ -173,8 +191,10 @@ async function change(q, t, actor, b) {
     ...next.people.map((p) => p.helperId),
     ...next.invites.map((i) => i.helper_id),
   ]);
-  await require('./events').append(q, order ? [actor, selected] : [...audience],
-    'task.changed', {taskId:n,version:next.version});
+  await require('./events').append(q, order ? [actor, selected] : [...audience], 'task.changed', {
+    taskId: n,
+    version: next.version,
+  });
   return view(next, actor);
 }
 
@@ -196,11 +216,7 @@ async function run(actor, n, op, body, key) {
         "SELECT publisher_id,receiver_id FROM order_table WHERE order_id=? AND task_id=? AND status='ACCEPTED' FOR UPDATE",
         [t.order_id, n],
       );
-      if (
-        !o ||
-        actor !== (write ? o.publisher_id : o.receiver_id)
-      )
-        deny();
+      if (!o || actor !== (write ? o.publisher_id : o.receiver_id)) deny();
       if (op === 'read') return require('./handoff').read(q, t.order_id);
       if (!write) deny();
     } else view(t, actor);

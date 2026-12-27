@@ -66,3 +66,14 @@ test('expired previews allow going back and cancelling but cannot create orders'
   expect(expired(past, 'CONFIRM_ORDER')).toBe(true);
   expect(expired('invalid', 'CONFIRM_ORDER')).toBe(true);
 });
+
+test('T08 only H can finish and only P can confirm', () => {
+  const active = {...task, order_id: 3, selected_helper_id: 2, phase: 'ACCEPTED'};
+  expect(view(active, 2).card.actions).toEqual(['FINISH']);
+  expect(view(active, 1).card.actions).toEqual([]);
+  const waiting = {...active, phase: 'PENDING_CONFIRM'};
+  expect(view(waiting, 1).card.actions).toEqual(['CONFIRM_DONE']);
+  expect(view(waiting, 2).card.actions).toEqual([]);
+  expect(view({...waiting, phase:'COMPLETED'}, 1).card.actions).toEqual([]);
+  expect(() => view(waiting, 3)).toThrow();
+});

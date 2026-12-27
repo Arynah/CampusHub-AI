@@ -135,7 +135,7 @@ describe('OrderService.getOrderDetail', () => {
   beforeEach(() => reset());
   test('含双方信息', async () => {
     chain([OOrder()]);
-    const o = await OrderService.getOrderDetail(1);
+    const o = await OrderService.getOrderDetail(1, 1);
     expect(o.task.title).toBe('代取');
     expect(o.publisher.nickname).toBe('Jerry');
   });

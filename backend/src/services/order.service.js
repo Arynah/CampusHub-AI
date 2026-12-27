@@ -205,9 +205,10 @@ const OrderService = {
    *
    * @param {string} role  操作方身份 'receiver' | 'publisher'
    */
-  async completeOrder(orderId, userId) {
+  async completeOrder(orderId, userId, tx) {
     // ── 查询订单 ──
-    const rows = await OrderModel.findById(orderId);
+    const rows = tx ? await tx.q('SELECT * FROM order_table WHERE order_id=? FOR UPDATE',[orderId])
+      : await OrderModel.findById(orderId);
     if (rows.length === 0) {
       throw Object.assign(new Error('订单不存在'), { statusCode: 404 });
     }
@@ -221,6 +222,12 @@ const OrderService = {
     }
 
     // ── 校验状态 ──
+    if (order.managed) throw Object.assign(new Error('请使用新版履约卡片'),{statusCode:409});
+    if (tx && (order.task_id!==tx.t.task_id || order.receiver_id!==tx.t.selected_helper_id ||
+      order.publisher_id!==tx.t.publisher_id || order.status!==tx.t.phase ||
+      (isPublisher && order.receiver_confirmed!==1))) {
+      throw Object.assign(new Error('请刷新订单'),{statusCode:409});
+    }
     const completable = ['ACCEPTED', 'IN_PROGRESS', 'PENDING_CONFIRM'];
     if (!completable.includes(order.status)) {
       throw Object.assign(new Error('当前订单状态不允许完成操作'), { statusCode: 400 });
@@ -250,21 +257,20 @@ const OrderService = {
       newStatus = 'COMPLETED';
     }
 
-    // ── 双方都确认 → 订单完成 ──
-    if (
-      (isPublisher && order.receiver_confirmed === 1)
-      || (isReceiver && order.publisher_confirmed === 1)
-      || (isPublisher && extra.publisher_confirmed === 1 && order.receiver_confirmed === 1)
-    ) {
-      // Wait, let me be more precise:
-      // If publisher is confirming and receiver already confirmed → COMPLETED
-      // If receiver is confirming and publisher already confirmed → COMPLETED
-      if ((isPublisher && order.receiver_confirmed === 1)
-        || (isReceiver && order.publisher_confirmed === 1)) {
-        newStatus = 'COMPLETED';
-        extra.publisher_confirmed = isPublisher ? 1 : order.publisher_confirmed;
-        extra.receiver_confirmed = isReceiver ? 1 : order.receiver_confirmed;
+    if (tx) {
+      const {q}=tx;
+      if (isReceiver) {
+        await q('UPDATE order_table SET receiver_confirmed=1,finish_time=NOW(),status=? WHERE order_id=?',[newStatus,orderId]);
+      } else {
+        await q('UPDATE order_table SET publisher_confirmed=1,status=? WHERE order_id=?',[newStatus,orderId]);
+        await q("UPDATE task SET status='COMPLETED' WHERE task_id=?",[order.task_id]);
+        await q('DELETE FROM ai_handoff WHERE order_id=?',[orderId]);
       }
+      for (const uid of isReceiver?[order.publisher_id]:[order.receiver_id,order.publisher_id]) {
+        await q('INSERT INTO message(receiver_id,title,content,type,related_id) VALUES(?,?,?,?,?)',
+          [uid,'履约进度',isReceiver?'请确认完成':'订单已完成，请互评',isReceiver?'ORDER_UPDATE':'REVIEW_NOTICE',orderId]);
+      }
+      return {orderId,status:newStatus};
     }
 
     // ── 更新订单 ──
@@ -308,11 +314,13 @@ const OrderService = {
   // ================================================================
 
   /** 查询订单详情（含任务+双方信息） */
-  async getOrderDetail(orderId) {
+  async getOrderDetail(orderId, actor) {
     const rows = await OrderModel.findById(orderId);
     if (rows.length === 0) {
       throw Object.assign(new Error('订单不存在'), { statusCode: 404 });
     }
+    if (!Number.isSafeInteger(actor) || ![rows[0].publisher_id,rows[0].receiver_id].includes(actor))
+      throw Object.assign(new Error('无权访问'),{statusCode:403});
     return formatOrder(rows[0]);
   },
 

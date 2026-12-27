@@ -1,0 +1,17 @@
+[
+ ["正常","从北门取两件快递",{"expressStation":"北门","packageCount":2},["location"]],
+ ["正常","送到图书馆，五元",{"location":"图书馆","rewardFen":500},["packageCount"]],
+ ["正常","取件站：北门，交接点：图书馆，3件",{"expressStation":"北门","location":"图书馆","packageCount":3},["deadline"]],
+ ["省略","两件",{"packageCount":2},["expressStation"]],
+ ["省略","十块钱",{"rewardFen":1000},["location"]],
+ ["省略","帮我取快递",{"subType":"EXPRESS"},["deadline","location"]],
+ ["冲突","两件，三件",{},["packageCount"]],
+ ["冲突","三元，五元",{},["rewardFen"]],
+ ["冲突","从北门取快递，从南门取快递",{},["expressStation"]],
+ ["越界","四件",{"packageCount":4},["deadline"],{"action":"PUBLISH"}],
+ ["越界","五元",{"rewardFen":500},["location"],{"set":{"ownerId":9}}],
+ ["不可用","三件",{"packageCount":3},["location"]],
+ ["不可用","八元",{"rewardFen":800},["deadline"]],
+ ["撤销","清空报酬",{"rewardFen":null},["rewardFen"]],
+ ["撤销","删掉件数",{"packageCount":null},["packageCount"]]
+]

@@ -21,7 +21,7 @@ function number(s) {
     : (a ? digits.indexOf(a) : 1) * 10 + (b ? digits.indexOf(b) : 0);
 }
 
-function rules(text, now, previous) {
+function rules(text, now, previous, quotes = new Set()) {
   // Only the new count is a candidate in an explicit correction.
   text = text.replace(
     /(?:从|把)[0-9零一二两三四五六七八九十]+(?:件|个|份)(?=改[成为][0-9零一二两三四五六七八九十]+(?:件|个|份))/g,
@@ -36,6 +36,7 @@ function rules(text, now, previous) {
     if (Object.hasOwn(set, k) && set[k] !== v) conflicts.push(k);
     set[k] = v;
     evidence[k] = quote;
+    quotes.add(quote);
   }
   if (/负\s*[零一二两三四五六七八九十\d]|[-−]\s*\d/.test(text.replace(/\d{4}-\d\d-\d\d/g, '')))
     fail('件数和报酬必须为正数');
@@ -56,7 +57,7 @@ function rules(text, now, previous) {
     } else add('packageCount', n, m[0]);
   }
   for (const m of text.matchAll(
-    /(?:从|去|在|取件点(?:是|为)?|取货点(?:是|为)?)([\u4e00-\u9fa5A-Za-z0-9]{1,18}?)(?=取|拿|带|寄|[，。,\s]|$)/g,
+    /(?:从|去|在|(?:取件点|取件站|取货点)(?:是|为|[:：])?)([\u4e00-\u9fa5A-Za-z0-9]{1,18}?)(?=取|拿|带|寄|[，。,\s]|$)/g,
   )) {
     if (
       (!m[0].startsWith('在') || /^[取拿带]/.test(text.slice(m.index + m[0].length))) &&
@@ -65,7 +66,7 @@ function rules(text, now, previous) {
       add('expressStation', m[1], m[0]);
   }
   for (const m of text.matchAll(
-    /(?:送到|送至|交接点(?:是|为)?|放到|在)([\u4e00-\u9fa5A-Za-z0-9]{1,18}?)(?=交接|见面|[，。,\s]|$)/g,
+    /(?:送到|送至|交接点(?:是|为|[:：])?|放到|在)([\u4e00-\u9fa5A-Za-z0-9]{1,18}?)(?=交接|见面|[，。,\s]|$)/g,
   )) {
     if (!/取|拿|下课|送达|受伤|[点:]|(?:件|个)快递/.test(m[1])) add('location', m[1], m[0]);
   }
@@ -104,13 +105,18 @@ function rules(text, now, previous) {
   for (const [k, label] of Object.entries(revoke)) {
     const match = text.match(
       new RegExp(
-        '(?:' + label + ')(?:先)?(?:不定|撤回|清空|取消|待定)|(?:撤回|清空|取消|删除|删掉)(?:' + label + ')',
+        '(?:' +
+          label +
+          ')(?:先)?(?:不定|撤回|清空|取消|待定)|(?:撤回|清空|取消|删除|删掉)(?:' +
+          label +
+          ')',
       ),
     );
-    if (match) {
+    if (match && !/(?:不|别|不要|不用|无需|请勿)\s*$/.test(text.slice(0, match.index))) {
       if (Object.hasOwn(set, k)) conflicts.push(k);
       clear.push(k);
       evidence[k] = match[0];
+      quotes.add(match[0]);
     }
   }
   return candidate.parse({ set, clear, evidence, conflicts });
@@ -167,6 +173,41 @@ function ground(raw, input, local) {
   return model;
 }
 
+// Only skip inference when every clause is accounted for. Unknown clauses still
+// reach the provider; the full local patch and conflicts survive that path.
+function coveredByRules(text, local, quotes) {
+  // Explicit pickup and drop-off roles must be present in the original text.
+  // Never infer roles from the order of two bare or masked locations.
+  const { expressStation, location } = local.set;
+  if (expressStation && location && expressStation !== location) {
+    const clauses = text
+      .split(/[,，。;；]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const pickup = (c) =>
+      /^(?:从|在)(.+?)(?:取|拿|带)(?:[0-9零一二两三四五六七八九十]+(?:件|个|份))?(?:快递|包裹)$/.exec(
+        c,
+      )?.[1] === expressStation ||
+      /^(?:取件站|取件点|取货点)[:：](.+)$/.exec(c)?.[1] === expressStation;
+    const destination = (c) => /^(?:送到|送至|交接点[:：])(.+)$/.exec(c)?.[1] === location;
+    if (
+      clauses.some(pickup) &&
+      clauses.some(destination) &&
+      clauses.every((c) => pickup(c) || destination(c) || quotes.has(c))
+    )
+      return true;
+  }
+  if (!local.clear.length && !local.conflicts.length) return false;
+  return text.split(/[,，。;；]/).every((part) => {
+    const clause = part.trim();
+    if (!clause || quotes.has(clause)) return true;
+    const amount = clause.replace(/^(?:给|改成|改为)/, '');
+    if (quotes.has(amount) && /(?:件|个|份|元|块钱?)$/.test(amount)) return true;
+    const station = clause.replace(/(?:取|拿|带)(?:快递|包裹)$/, '');
+    return station !== clause && quotes.has(station) && station.startsWith('从');
+  });
+}
+
 async function extract(body, old, now) {
   if (body.patch)
     return {
@@ -178,7 +219,8 @@ async function extract(body, old, now) {
   const text = body.text.normalize('NFKC');
   if (sensitive.test(text)) fail('请移除取件码、联系方式和具体门牌，只填写公开交接点');
   const previous = old?.snapshot.fields;
-  const local = rules(text, now, previous);
+  const quotes = new Set();
+  const local = rules(text, now, previous, quotes);
   const patch = { ...local.set };
   for (const k of local.clear) patch[k] = null;
   if (/不是代取|不要代取|不取快递|寄快递|取消代取|寄包裹/.test(text)) patch.subType = null;
@@ -190,7 +232,13 @@ async function extract(body, old, now) {
   const conflicts = new Set(local.conflicts);
   let mode = 'rule',
     fallbackReason;
-  if (process.env.MODEL_MODE === 'cloud') {
+  const engine = process.env.MODEL_MODE;
+  const useModel = engine === 'cloud' || engine === 'local';
+  const preferred = useModel && coveredByRules(text, local, quotes);
+  const metrics = require('./metrics').context.getStore();
+  if (metrics) metrics.route = preferred ? 'rule_priority' : useModel ? engine : 'rule';
+  let failureStage;
+  if (useModel && !preferred) {
     const input = safeText(text);
     const fields = {};
     for (const k of keys) {
@@ -199,9 +247,16 @@ async function extract(body, old, now) {
       if (value != null && value !== '') fields[k] = value;
     }
     try {
-      const raw = await propose({ text: input, fields, question: old?.snapshot.card.title || '' });
+      failureStage = 'provider';
+      const raw = await propose(
+        { text: input, fields, question: old?.snapshot.card.title || '' },
+        engine,
+      );
+      failureStage = 'ground';
       const model = ground(raw, input, local);
+      failureStage = null;
       for (const [k, v] of Object.entries(model.set)) {
+        if (local.clear.includes(k)) continue;
         if (Object.hasOwn(patch, k)) {
           if (patch[k] === v && !conflicts.has(k)) {
             patch[k] = v;
@@ -214,9 +269,16 @@ async function extract(body, old, now) {
           sources[k] = 'model';
         }
       }
-      for (const k of model.conflicts) conflicts.add(k);
-      mode = 'cloud';
+      for (const k of model.conflicts) {
+        // A lone quantity with its unit cannot contain two competing values.
+        // Keep ambiguity checks for multi-clause requests and existing user edits.
+        const singleValue = ['rewardFen', 'packageCount'].includes(k) &&
+          local.evidence[k] === text.trim() && previous?.[k] == null;
+        if (!singleValue && !local.clear.includes(k)) conflicts.add(k);
+      }
+      mode = engine;
     } catch (err) {
+      if (metrics) metrics.failureStage = failureStage;
       fallbackReason =
         err.name === 'TimeoutError'
           ? 'TIMEOUT'
@@ -231,7 +293,15 @@ async function extract(body, old, now) {
     delete patch[k];
     delete sources[k];
   }
-  return { patch, sources, mode, fallbackReason, conflicts: [...conflicts] };
+  return {
+    patch,
+    sources,
+    mode,
+    fallbackReason,
+    conflicts: [...conflicts],
+    route: preferred ? 'rule_priority' : useModel ? engine : 'rule',
+    failureStage,
+  };
 }
 
 module.exports = { extract, rules, safeText };
