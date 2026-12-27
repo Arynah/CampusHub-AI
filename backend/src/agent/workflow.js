@@ -173,13 +173,8 @@ async function change(q, t, actor, b) {
     ...next.people.map((p) => p.helperId),
     ...next.invites.map((i) => i.helper_id),
   ]);
-  for (const uid of audience) {
-    if (order && uid !== actor && uid !== selected) continue;
-    await q("INSERT INTO ai_event(actor,kind,payload) VALUES(?,'task.changed',?)", [
-      uid,
-      JSON.stringify({ taskId: n, version: next.version }),
-    ]);
-  }
+  await require('./events').append(q, order ? [actor, selected] : [...audience],
+    'task.changed', {taskId:n,version:next.version});
   return view(next, actor);
 }
 
@@ -203,13 +198,11 @@ async function run(actor, n, op, body, key) {
       );
       if (
         !o ||
-        (op === 'messages'
-          ? ![o.publisher_id, o.receiver_id].includes(actor)
-          : actor !== (write ? o.publisher_id : o.receiver_id))
+        actor !== (write ? o.publisher_id : o.receiver_id)
       )
         deny();
       if (op === 'read') return require('./handoff').read(q, t.order_id);
-      if (!write) fail('消息功能待开放', 404, 'NOT_FOUND');
+      if (!write) deny();
     } else view(t, actor);
     const b = parsed.data;
     // Reserve and replay under the task lock before testing stale card versions.

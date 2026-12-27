@@ -140,7 +140,7 @@ const OrderModel = {
     return transaction(async conn => {
       // Like handoff reads, lock the flow before the order.
       const [[flow]] = await conn.execute(
-        'SELECT phase FROM ai_flow WHERE order_id=? FOR UPDATE', [orderId],
+        'SELECT phase,version,task_id FROM ai_flow WHERE order_id=? FOR UPDATE', [orderId],
       );
       if (flow?.phase !== expectedPhase)
         throw Object.assign(new Error('订单已更新，请刷新'), { statusCode: 409 });
@@ -148,6 +148,9 @@ const OrderModel = {
       if (!result.affectedRows)
         throw Object.assign(new Error('订单已更新，请刷新'), { statusCode: 409 });
       await conn.execute('UPDATE ai_flow SET phase=?,version=version+1 WHERE order_id=?',[status,orderId]);
+      const [[order]] = await conn.execute('SELECT publisher_id,receiver_id FROM order_table WHERE order_id=?',[orderId]);
+      await require('../agent/events').append(async (sql,args)=>(await conn.execute(sql,args))[0],
+        [order.publisher_id,order.receiver_id],'task.changed',{taskId:flow.task_id,version:flow.version+1});
       if (['CANCELLED','COMPLETED'].includes(status))
         await conn.execute('DELETE FROM ai_handoff WHERE order_id=?',[orderId]);
       return result;
