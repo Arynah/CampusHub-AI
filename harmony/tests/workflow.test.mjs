@@ -6,7 +6,7 @@ const hook = registerHooks({
     return next(specifier === './Draft' ? './Draft.ts' : specifier, context)
   }
 })
-const { DemoFlow, actionFor, verify } = await import('../entry/src/main/ets/services/Workflow.ts')
+const { DemoFlow, actionFor, verify, canReview, reviewFor, targetId } = await import('../entry/src/main/ets/services/Workflow.ts')
 hook.deregister()
 
 test('T04 invitation, back, reselect and one order',()=>{
@@ -43,4 +43,49 @@ test('T05 reject wrong role, mismatched helper, task and premature order',()=>{
   assert.throws(()=>verify(t,82))
   assert.throws(()=>verify({...t,orderId:9},81))
   assert.throws(()=>actionFor(t,'ACCEPT'))
+})
+
+function accepted(){
+  const d=new DemoFlow()
+  d.run(false,actionFor(d.view(false),'APPLY'))
+  d.run(true,actionFor(d.view(true),'SELECT',2))
+  d.run(true,actionFor(d.view(true),'CONFIRM_ORDER',2))
+  return d
+}
+
+test('T08 role gates and exactly two fulfillment steps',()=>{
+  const d=accepted()
+  assert.throws(()=>actionFor(d.view(true),'FINISH'))
+  assert.throws(()=>actionFor(d.view(false),'CONFIRM_DONE'))
+  assert.equal(canReview(d.view(true),1),false)
+  const h=d.view(false)
+  const finish=actionFor(h,'FINISH')
+  assert.deepEqual(finish,{action:'FINISH',version:h.version,cardId:h.card.cardId})
+  assert.equal(d.run(false,finish).phase,'PENDING_CONFIRM')
+  assert.throws(()=>d.run(false,finish))
+  assert.throws(()=>actionFor(d.view(false),'CONFIRM_DONE'))
+  assert.throws(()=>reviewFor(d.view(true),1,[4,4,4,4],''))
+  const done=actionFor(d.view(true),'CONFIRM_DONE')
+  assert.equal(d.run(true,done).phase,'COMPLETED')
+  assert.throws(()=>d.run(true,done))
+  assert.equal(d.view(false).orderId,h.orderId)
+  assert.deepEqual(d.view(false).card.actions,[])
+})
+
+test('T08 reviews require participation, scores and safe content',()=>{
+  const d=accepted()
+  d.run(false,actionFor(d.view(false),'FINISH'))
+  d.run(true,actionFor(d.view(true),'CONFIRM_DONE'))
+  const h=d.view(false)
+  assert.equal(canReview(h,3),false)
+  assert.equal(canReview({...h,role:'VIEWER'},2),false)
+  assert.equal(canReview(d.view(true),1),true)
+  assert.deepEqual(reviewFor(h,2,[5,4,3,2],' 好 '),{orderId:901,star:5,punctualScore:4,communicationScore:3,completionScore:2,content:'好'})
+  for(const scores of [[0,1,2,3],[6,5,5,5],[1.5,3,4,5],[1,2]]) assert.throws(()=>reviewFor(h,2,scores,''))
+  for(const text of ['取件码1234','a'.repeat(501)]) assert.throws(()=>reviewFor(h,2,[4,4,4,4],text))
+})
+
+test('Want only accepts positive safe task ids',()=>{
+  assert.equal(targetId('81'),81)
+  for(const id of ['0','-1','1.2','81?token=x','1e3','9007199254740992']) assert.equal(targetId(id),0)
 })

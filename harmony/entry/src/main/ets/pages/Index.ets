@@ -1,3 +1,4 @@
+import { webview } from '@kit.ArkWeb'
 import { WorkflowPanel } from './WorkflowPanel'
 import { Assistant } from './Assistant'
 import { CampusApi, DEFAULT_HOST } from '../services/CampusApi'
@@ -11,6 +12,15 @@ const TEAL: string = '#006D64'
 @Entry
 @Component
 struct Index {
+  @State wide: boolean = false
+  @State help: boolean = false
+  private controller: webview.WebviewController = new webview.WebviewController()
+  onBackPress(): boolean {
+    if (this.help) { this.help = false; return true }
+    if (this.tab !== 0) { this.tab = 0; return true }
+    return false
+  }
+
   @State host: string = DEFAULT_HOST
   @State v1: boolean = true
   @State studentId: string = ''
@@ -35,6 +45,8 @@ struct Index {
   private epoch: number = 0
 
   private reset(): void {
+    this.help = false
+    AppStorage.setOrCreate('requestedTask','')
     this.epoch++
     this.userId = 0
     this.nameLabel = ''
@@ -202,7 +214,7 @@ struct Index {
 
   @Builder
   workspace() {
-    Row() {
+    Flex({wrap:FlexWrap.Wrap,justifyContent:FlexAlign.SpaceBetween}) {
       Button('助手').backgroundColor(this.tab === 2 ? TEAL : Color.Transparent)
         .fontColor(this.tab === 2 ? Color.White : MUTED).onClick(() => { this.tab = 2 })
       Button('广场').backgroundColor(this.tab === 0 ? TEAL : Color.Transparent)
@@ -211,7 +223,6 @@ struct Index {
         .fontColor(this.tab === 3 ? Color.White : MUTED).onClick(() => { this.tab = 3 })
       Button('个人').backgroundColor(this.tab === 1 ? TEAL : Color.Transparent)
         .fontColor(this.tab === 1 ? Color.White : MUTED).onClick(() => { this.tab = 1 })
-      Blank()
       Button('退出').backgroundColor(Color.Transparent).fontColor(MUTED)
         .onClick(() => { this.reset() })
     }.width('100%')
@@ -221,11 +232,16 @@ struct Index {
         this.tasks = [row].concat(this.tasks.filter((item: TaskSummary) => item.taskId !== id))
       }, logout: () => { this.reset() } })
       .visibility(this.tab === 2 ? Visibility.Visible : Visibility.None)
-    WorkflowPanel({account:this.userId,expired:() => { this.reset(); this.problem = '登录已过期，请重新登录' },target:$target,preview:this.preview,host:this.host,token:this.sessionToken,
+    WorkflowPanel({tab:$tab,wide:this.wide,account:this.userId,expired:() => { this.reset(); this.problem = '登录已过期，请重新登录' },target:$target,preview:this.preview,host:this.host,token:this.sessionToken,
       logout:() => { this.reset() }}).visibility(this.tab === 3 ? Visibility.Visible : Visibility.None)
     if (this.tab === 1) {
       Column({ space: 12 }) {
         Text(this.nameLabel).fontSize(24).fontWeight(FontWeight.Bold).fontColor(INK)
+        Button('离线帮助').onClick(() => { this.help = !this.help })
+        if (this.help) {
+          Web({src:$rawfile('help.html'),controller:this.controller}).javaScriptAccess(false)
+            .onlineImageAccess(false).width('100%').height(320)
+        }
         Text('用户 ID  ' + this.userId).fontColor(TEAL)
         Text(this.preview ? '模拟账号' : this.host).fontColor(MUTED).fontSize(14)
       }.width('100%').padding(26).backgroundColor(Color.White).borderRadius(18)
@@ -264,7 +280,7 @@ struct Index {
         } else {
           this.workspace()
         }
-      }.width('100%').constraintSize({ maxWidth: 560 }).padding({ left: 22, right: 22, top: 52, bottom: 44 })
-    }.align(Alignment.Top).width('100%').height('100%').backgroundColor('#EFF5F3')
+      }.width('100%').constraintSize({ maxWidth: this.wide && this.tab === 3 ? 1080 : 560 }).padding({ left: 22, right: 22, top: 52, bottom: 44 })
+    }.onAreaChange((_old:Area,area:Area) => { this.wide = Number(area.width) >= 720 }).align(Alignment.Top).width('100%').height('100%').backgroundColor('#EFF5F3')
   }
 }

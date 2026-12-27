@@ -1,5 +1,5 @@
 import { Message, Thread, messages } from './Events'
-import { Snapshot } from './Workflow'
+import { Review, Snapshot } from './Workflow'
 import { Draft, DraftSnapshot, TaskView } from './Draft'
 import { http } from '@kit.NetworkKit'
 import { Envelope, Account, Registration, Session, TaskSummary, decode, sessionOf, summaries } from './Contract'
@@ -9,6 +9,9 @@ export const DEFAULT_HOST: string = 'http://127.0.0.1:13100'
 export class CampusApi {
   private active?: http.HttpRequest
   cancel(): void { this.active?.destroy(); this.active = undefined }
+  async review(token: string, body: Review): Promise<void> {
+    await this.request('/api/reviews',token,JSON.stringify(body))
+  }
   async workflow(token: string, id: number, body: string = '', key: string = ''): Promise<Snapshot> {
     const result = await this.request('/api/v1/tasks/' + id + (body ? '/actions' : ''), token, body, key)
     return result.data as Object as Snapshot
