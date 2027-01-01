@@ -337,3 +337,174 @@ describe.each(['local', 'cloud'])('hybrid routing %s', (engine) => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('D7 station roles and negated edits', () => {
+  test.each(['菜鸟驿站', '快递站'])('standalone %s supplies pickup', async station => {
+    const result = await apply(station + '，两件，五元');
+    expect(result.snapshot.fields).toMatchObject({ expressStation: station, packageCount: 2 });
+  });
+  test.each(['rule', 'local', 'cloud'])('%s preserves both places until clarified', async engine => {
+    process.env.MODEL_MODE = engine;
+    const fields = { expressStation: '北门', location: '图书馆' };
+    const next = await apply('菜鸟驿站，改成两件', await apply(fields));
+    expect(next.snapshot.fields).toMatchObject({ ...fields, packageCount: 2 });
+    expect(next.snapshot.conflicts).toContain('expressStation');
+    expect(next.snapshot.phase).toBe('DRAFT');
+    expect(global.fetch).not.toHaveBeenCalled();
+    const resolved = await apply('从菜鸟驿站取', next);
+    expect(resolved.snapshot.fields.expressStation).toBe('菜鸟驿站');
+    expect(resolved.snapshot.conflicts).not.toContain('expressStation');
+  });
+  test.each(['送到快递站', '送到 快递站'])('%s stays a destination', async text => {
+    const result = await apply(text, await apply({ expressStation: '北门' }));
+    expect(result.snapshot.fields).toMatchObject({ expressStation: '北门', location: '快递站' });
+  });
+  test.each(['不用修改金额为十元', '不要把金额清空', '不要取消代取'])('%s', async phrase => {
+    const fields = { rewardFen: 500, subType: 'EXPRESS' };
+    const next = await apply(phrase + '，改成两件', await apply(fields));
+    expect(next.snapshot.fields).toMatchObject({ ...fields, packageCount: 2 });
+  });
+});
+
+describe('D7 edits to a complete draft', () => {
+  const fields = {
+    subType: 'EXPRESS', expressStation: '北门', location: '图书馆',
+    rewardFen: 500, packageCount: 2, deadline: '2026-12-22T09:00:00.000Z',
+  };
+  test.each([
+    ['地点改一下，还没想好', ['expressStation', 'location']],
+    ['时间改到下午，几点再定', ['deadline']],
+    ['金额改一下', ['rewardFen']],
+    ['交接点换一下', ['location']],
+    ['数量改一下', ['packageCount']],
+  ])('%s blocks preview', async (text, keys) => {
+    const old = await apply(fields);
+    expect(old.snapshot.phase).toBe('READY');
+    const result = await apply(text, old);
+    expect(result.snapshot.fields).toMatchObject(fields);
+    expect(result.snapshot.phase).toBe('DRAFT');
+    expect(result.snapshot.conflicts.sort()).toEqual(keys.sort());
+  });
+  test.each([
+    ['三元五角', 350], ['3元5角6分', 356], ['五毛二分', 52],
+    ['3块5毛', 350], ['八角', 80], ['两元五分', 205],
+  ])('converts %s to cents', async (text, expected) => {
+    const result = await apply('报酬改成' + text, await apply(fields));
+    expect(result.snapshot.fields.rewardFen).toBe(expected);
+    expect(result.snapshot.conflicts).toEqual([]);
+  });
+  test('clarification releases preview and clock minutes do not affect reward', async () => {
+    const pending = await apply('时间改到下午', await apply(fields));
+    const result = await apply('时间改到下午三点30分', pending);
+    expect(result.snapshot.fields.deadline).toBe('2026-12-22T07:30:00.000Z');
+    expect(result.snapshot.fields.rewardFen).toBe(500);
+    expect(result.snapshot.phase).toBe('READY');
+  });
+  test('public landmark is retained but arbitrary text stays private', async () => {
+    const { safeText } = require('../src/agent/extractor');
+    expect(safeText('送到博物馆南门隐私样例')).toBe('送到博物馆南门');
+    await expect(apply('送到博物馆南门宿舍101室')).rejects.toThrow();
+    const result = await apply('送往博物馆南门', await apply(fields));
+    expect(result.snapshot.fields.location).toBe('博物馆南门');
+  });
+});
+
+describe('D7 model handoff regressions', () => {
+  const vocab = require('../../shared/contracts/v1/model-public-words.json');
+  const { safeText } = require('../src/agent/extractor');
+  const fields = {
+    subType: 'EXPRESS', expressStation: '北门', location: '博物馆南门',
+    packageCount: 3, rewardFen: 800, deadline: '2026-12-23T09:00:00.000Z',
+  };
+  const originalVersion = process.env.LOCAL_PUBLIC_WORDS;
+  afterEach(() => {
+    if (originalVersion === undefined) delete process.env.LOCAL_PUBLIC_WORDS;
+    else process.env.LOCAL_PUBLIC_WORDS = originalVersion;
+  });
+  test.each(vocab.examples)('mask $input for both protocols', ({ input, legacy, expanded }) => {
+    expect(safeText(input, vocab.baseVersion)).toBe(legacy);
+    expect(safeText(input, vocab.version)).toBe(expanded);
+    expect(safeText(input, 'unknown')).toBe(legacy);
+  });
+  test.each(vocab.reject)('sensitive example blocked before model %s', async text => {
+    process.env.MODEL_MODE = 'local';
+    await expect(apply(text)).rejects.toThrow();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+  test.each([undefined, 'public-v2'])('local request uses one version for both fields and text %s', async version => {
+    process.env.MODEL_MODE = 'local';
+    if (version) process.env.LOCAL_PUBLIC_WORDS = version;
+    else delete process.env.LOCAL_PUBLIC_WORDS;
+    await apply('帮我送到校医院门口', await apply(fields));
+    const request = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(request.fields.location).toBe(version ? '博物馆南门' : '…南门');
+    expect(request.text).toBe(version ? '帮我送到校医院门口' : '帮我送到…门口');
+  });
+  test('withdrawal clears only the pickup location', async () => {
+    const { snapshot } = await apply('删除原先填写的取件处', await apply(fields));
+    expect(snapshot.fields).toMatchObject({ ...fields, expressStation: null });
+    expect(snapshot.phase).toBe('DRAFT');
+  });
+  test('alternatives are not parcel counts', async () => {
+    const { snapshot } = await apply('取货点有两个说法，我没定', await apply(fields));
+    expect(snapshot.fields).toMatchObject(fields);
+    expect(snapshot.conflicts).toContain('expressStation');
+    expect(snapshot.phase).toBe('DRAFT');
+  });
+  test.each([['原来费用减掉三元', 500], ['加两元', 1000], ['不要减掉三元', 800], ['给六块半', 650]])(
+    'money edit %s', async (text, amount) => {
+      expect((await apply(text, await apply(fields))).snapshot.fields.rewardFen).toBe(amount);
+    });
+  test.each(['每件三元', '时间改到下午三点或者四点'])('unresolved edit %s', async text => {
+    const { snapshot } = await apply(text, await apply(fields));
+    expect(snapshot.fields).toMatchObject(fields);
+    expect(snapshot.phase).toBe('DRAFT');
+  });
+  test('changing only the clock retains the original day', async () => {
+    const { snapshot } = await apply('时间改到下午四点三刻', await apply(fields));
+    expect(snapshot.fields.deadline).toBe('2026-12-23T08:45:00.000Z');
+  });
+});
+
+describe('P0 unresolved edits block a complete preview', () => {
+  const fields = {
+    subType: 'EXPRESS', expressStation: '北门', location: '图书馆',
+    packageCount: 3, rewardFen: 800, deadline: '2026-12-23T09:00:00.000Z',
+  };
+  test.each([
+    ['取件点是东门还是西门', ['expressStation']],
+    ['送到食堂或者体育馆', ['location']],
+    ['交接点先缓一缓', ['location']],
+    ['撤销刚才那个地址', ['expressStation', 'location']],
+    ['把上一项撤销', ['expressStation', 'location', 'packageCount', 'rewardFen', 'deadline']],
+    ['刚才那个费用作废', ['rewardFen']],
+    ['报酬五或六元', ['rewardFen']],
+    ['两到三件', ['packageCount']],
+    ['取货位置还没决定', ['expressStation']],
+  ])('%s preserves previously confirmed values', async (text, expected) => {
+    const old = await apply(fields);
+    expect(old.snapshot.phase).toBe('READY');
+    const { snapshot } = await apply(text, old);
+    expect(snapshot.phase).toBe('DRAFT');
+    expect(snapshot.conflicts.sort()).toEqual(expected.sort());
+    expect(snapshot.fields).toMatchObject(fields);
+  });
+  test.each(['local', 'cloud'])('separate clear edits survive ambiguity in %s mode', async mode => {
+    process.env.MODEL_MODE = mode;
+    const draft = await apply('交接点先等等，改成两件', await apply(fields));
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(draft.snapshot.fields).toMatchObject({ ...fields, packageCount: 2 });
+    expect(draft.snapshot.phase).toBe('DRAFT');
+    expect((await apply({ location: '食堂' }, draft)).snapshot.phase).toBe('READY');
+  });
+  test('explicit withdrawal clears only the named field', async () => {
+    const { snapshot } = await apply('撤销报酬', await apply(fields));
+    expect(snapshot.fields).toMatchObject({ ...fields, rewardFen: null });
+    expect(snapshot.phase).toBe('DRAFT');
+  });
+  test.each(['不要撤销地点', '还是按原来的', '件数还是三件'])('unchanged %s', async text => {
+    const { snapshot } = await apply(text, await apply(fields));
+    expect(snapshot.phase).toBe('READY');
+    expect(snapshot.fields).toMatchObject(fields);
+  });
+});

@@ -108,3 +108,7 @@ patch 允许 category=ERRAND、subType=EXPRESS、expressStation、packageCount�
 
 ### D6 履约与评价
 沿用任务动作接口。ACCEPTED 只向实际 H 提供 FINISH，PENDING_CONFIRM 只向 P 提供 CONFIRM_DONE。使用当前卡片、版本与幂等键，见[完成请求](examples/finish.json)。新流程订单禁止旧 complete 入口。COMPLETED 后 POST /api/reviews，成功 HTTP 201，旧接口响应 code 为 200。重复评价 409。
+
+## 本地模型公共词表
+
+[公共地标与脱敏样例](model-public-words.json) 仅约束后端到模型的输入。当前轮和旧草稿地点使用同一版本。未配置时本地使用 public-v1，双方通过兼容测试后显式启用 public-v2。只允许清单中的字面词，保留原有非地点词与数量规则。未知内容脱敏，敏感请求先拒绝。版本不写入推理请求，不改变客户端协议、输出证据或授权。
