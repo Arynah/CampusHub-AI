@@ -1,6 +1,8 @@
+import { common } from '@kit.AbilityKit'
+import { LocalStore } from '../services/LocalStore'
 import { CampusApi } from '../services/CampusApi'
 import { TaskCard } from './TaskCard'
-import { recover, checkCard, Intent, TaskView, command, publication, Draft, Editor, Fields, Turn, localTime, safeInput, simulate, validate } from '../services/Draft'
+import { modeLabel, fieldChanges, restoreDraft, recover, checkCard, Intent, TaskView, command, publication, Draft, Editor, Fields, Turn, localTime, safeInput, simulate, validate } from '../services/Draft'
 import { util } from '@kit.ArkTS'
 
 const GREEN: string = '#006D64'
@@ -34,6 +36,53 @@ export struct Assistant {
   private lastBody: string = ''
   private requestKey: string = ''
 
+  account: number = 0
+  private store?: LocalStore
+  @State resumeId: number = 0
+  @State changes: string = ''
+  aboutToAppear(): void {
+    if (this.preview) return
+    try {
+      this.store = new LocalStore(this.getUIContext().getHostContext() as common.UIAbilityContext,this.host,this.account)
+      this.resumeId = this.store.lastDraft()
+    } catch { this.info = '本机暂时无法恢复草稿' }
+  }
+
+  private saveId(id:number): void {
+    this.resumeId = 0
+    try { this.store?.rememberDraft(id) } catch { this.info = '本机未保存草稿编号' }
+  }
+
+  private async resume(): Promise<void> {
+    if (this.busy || !this.resumeId || this.dirty || this.text.trim()) return
+    const serial = ++this.serial
+    this.busy = true
+    try {
+      this.api = new CampusApi(this.host)
+      const result = await this.api.readDraft(this.token,this.resumeId)
+      if (serial !== this.serial) return
+      const d = restoreDraft(result,this.resumeId)
+      if (!d) {
+        this.saveId(0)
+        this.info = '该草稿已结束，请在协作页查看任务'
+        return
+      }
+      this.draft = d
+      this.edit = new Editor(d.fields)
+      this.invalid = false
+      this.form = !!d.conflicts?.length || !!d.fallbackReason
+      this.resumeId = 0
+      this.info = '已从服务端恢复，请核对后再操作'
+    } catch (e) {
+      if (serial !== this.serial) return
+      this.info = (e as Error).message
+      if (/^HTTP (403|404)/.test(this.info)) this.saveId(0)
+      if (this.info.startsWith('HTTP 401')) this.logout()
+    } finally {
+      if (serial === this.serial) this.busy = false
+    }
+  }
+
   aboutToDisappear(): void { this.cancel() }
 
   private cancel(): void {
@@ -51,6 +100,8 @@ export struct Assistant {
   }
 
   private clear(): void {
+    this.saveId(0)
+    this.changes = ''
     this.draft = undefined
     this.text = ''
     this.edit = new Editor(new Fields())
@@ -73,6 +124,7 @@ export struct Assistant {
     this.info = result.message
     if (result.draft) {
       this.remember()
+      this.changes = ''
       this.draft = result.draft
       if (!this.dirty) this.edit = new Editor(result.draft.fields)
       this.invalid = false
@@ -214,6 +266,8 @@ export struct Assistant {
       validate(next, before)
       this.remember()
       this.invalid = false
+      this.changes = fieldChanges(next,before,turn.patch)
+      this.saveId(next.draftId)
       this.draft = next
       this.requestKey = ''
       this.lastBody = ''
@@ -222,7 +276,8 @@ export struct Assistant {
       this.history = this.history.concat([this.form ? '已保存表单修改' : (turn.text ?? '')]).slice(-4)
       if (!this.form) this.text = ''
       this.form = !!next.fallbackReason || !!next.conflicts?.length
-      if (next.fallbackReason) this.info = '智能提取已降级，草稿已保留，请手动核对'
+      if (next.fallbackReason) this.info = (next.fallbackReason === 'TIMEOUT' ? '模型超时' :
+        next.fallbackReason === 'NO_KEY' ? '服务端未配置模型密钥' : '模型暂不可用') + '，草稿已保留，请手动核对'
     } catch (err) {
       if (this.serial !== n) return
       this.invalid = true
@@ -244,6 +299,11 @@ export struct Assistant {
 
   build() {
     Column({ space: 12 }) {
+      if (this.resumeId && !this.draft) {
+        Button('恢复上次草稿 #' + this.resumeId).enabled(!this.busy && !this.dirty && !this.text.trim())
+          .onClick(() => { this.resume() })
+        Text('仅恢复已提交的字段。创建新草稿将替换此入口。').fontSize(13).fontColor(DARK)
+      }
       if (this.preview) {
         Text('模拟数据 · 支持北门、件数、图书馆门口和元，时间请手填').fontColor(GREEN).fontSize(13)
       }
@@ -291,7 +351,8 @@ export struct Assistant {
       } else {
       if (this.draft) {
         Column({ space: 8 }) {
-        Text((this.draft.mode === 'rule' ? '规则模式' : '助手') + '   /   草稿 ' + this.draft.draftId + ' · v' + this.draft.version)
+        if (this.changes) { Text(this.changes).fontSize(13).fontColor(GREEN) }
+        Text(modeLabel(this.draft) + '   /   草稿 ' + this.draft.draftId + ' · v' + this.draft.version)
         .fontSize(13).fontColor(GREEN)
         Text(this.invalid ? '上次快照 · 已停用' : this.draft.card.title).fontSize(19).fontWeight(FontWeight.Bold).fontColor(DARK)
         Text('取件站   ' + (this.draft.fields.expressStation || '待补充') + '    ·    ' + (this.draft.fields.packageCount ?? '待补充') + ' 件').fontColor(DARK)

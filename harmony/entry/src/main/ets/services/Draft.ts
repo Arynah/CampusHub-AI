@@ -283,3 +283,37 @@ export class Intent {
     if (known) this.key = ''
   }
 }
+
+export function modeLabel(d: Draft): string {
+  if (d.fallbackReason) return '已降级 · 规则提取'
+  if (d.mode === 'cloud') return '云端模型辅助'
+  if (d.mode === 'local') return '本地模型辅助'
+  return '规则模式'
+}
+
+export function fieldChanges(next:Draft, previous?:Draft, patch?:Patch): string {
+  const f = next.fields
+  const old = previous?.fields
+  const labels:string[] = []
+  if (patch?.expressStation !== undefined || f.expressStation !== (old?.expressStation ?? null)) labels.push('取件站')
+  if (patch?.location !== undefined || f.location !== (old?.location ?? null)) labels.push('交接点')
+  if (patch?.deadline !== undefined || f.deadline !== (old?.deadline ?? null)) labels.push('时间')
+  if (patch?.rewardFen !== undefined || f.rewardFen !== (old?.rewardFen ?? null)) labels.push('报酬')
+  if (patch?.packageCount !== undefined || f.packageCount !== (old?.packageCount ?? null)) labels.push('件数')
+  return labels.length ? (patch ? '本轮手填或确认 · ' : '本轮对话更新 · ') + labels.join('、') : ''
+}
+
+export function restoreDraft(snapshot: DraftSnapshot,id:number): Draft | undefined {
+  if (snapshot?.phase === 'OPEN') {
+    publication(snapshot as TaskView)
+    return undefined
+  }
+  if (snapshot?.phase === 'CANCELLED') {
+    if ((snapshot as CancelledDraft).draftId !== id || !Number.isSafeInteger(snapshot.version) || snapshot.version < 1)
+      throw new Error('草稿回执异常')
+    return undefined
+  }
+  const draft = validate(snapshot as Draft)
+  if (draft.draftId !== id) throw new Error('草稿编号不一致')
+  return draft
+}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decode, sessionOf, summaries } from '../entry/src/main/ets/services/Contract.ts'
+import { matches, taskLabel, decode, sessionOf, summaries } from '../entry/src/main/ets/services/Contract.ts'
 
 function ok(data) {
   return decode(200, JSON.stringify({ code: 200, data }))
@@ -31,4 +31,19 @@ test('deny malformed or failed responses', () => {
   assert.throws(() => decode(200, 'offline'))
   assert.throws(() => decode(403, '{"code":403,"traceId":"mock-403"}'), /mock-403/)
   assert.throws(() => decode(200, '{"code":401}'), /401/)
+})
+
+test('mine filters respect role and pending invitations',()=>{
+  const [item]=summaries(ok({items:[{taskId:1,title:'北门',version:3,phase:'OPEN'}]}))
+  assert.equal(item.version,3)
+  assert.equal(matches(item,'邀请'),false)
+  assert.ok(matches({...item,invited:true},'待处理'))
+  assert.ok(matches({...item,role:'HELPER'},'我参与'))
+  assert.ok(matches({...item,role:'PUBLISHER',phase:'CHOOSING'},'待处理'))
+  assert.ok(matches({...item,phase:'CANCELLED'},'已结束'))
+  assert.equal(taskLabel('CANCELLED'),'已取消')
+})
+test('failure hints expose only trace suffix',()=>{
+  assert.throws(()=>decode(429,'{"code":429,"traceId":"private-12345678"}'),/^Error: HTTP 429 · 操作频繁，请稍后重试 · 12345678$/)
+  assert.throws(()=>decode(503,'{"code":503}'),/保留输入/)
 })

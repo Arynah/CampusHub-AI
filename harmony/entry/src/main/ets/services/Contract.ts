@@ -18,10 +18,14 @@ export interface TaskSummary {
   taskId: number
   title: string
   phase: string
+  version?: number
+  role?: string
+  invited?: boolean
 }
 interface RawTask {
   taskId: number
   title: string
+  version?: number
   phase?: string
   status?: string
 }
@@ -54,7 +58,9 @@ export function decode(status: number, text: string): Envelope {
     if (code === 403) msg = '没有访问权限'
     if (code === 404) msg = '接口未找到，请核对服务版本'
     if (code === 409) msg = '账号已存在或数据冲突'
-    const trace = body.traceId ? ' · ' + body.traceId : ''
+    if (code === 429) msg = '操作频繁，请稍后重试'
+    if (code === 503) msg = '服务暂不可用，请保留输入并稍后重试'
+    const trace = body.traceId ? ' · ' + body.traceId.slice(-8) : ''
     throw new Error('HTTP ' + code + ' · ' + msg + trace)
   }
   return body
@@ -76,6 +82,25 @@ export function summaries(body: Envelope): TaskSummary[] {
     if (!row || !Number.isSafeInteger(row.taskId) || row.taskId < 1 || typeof row.title !== 'string') {
       throw new Error('任务摘要缺少有效编号或标题')
     }
-    return { taskId: row.taskId, title: row.title, phase: row.phase ?? row.status ?? '' }
+    const task: TaskSummary = { taskId: row.taskId, title: row.title, phase: row.phase ?? row.status ?? '' }
+    if (row.version !== undefined) task.version = row.version
+    return task
   })
+}
+
+export function taskLabel(phase:string): string {
+  const labels: Record<string,string> = {'OPEN':'招募中','CHOOSING':'选择中','PREVIEW':'待建单',
+    'ACCEPTED':'履约中','PENDING_CONFIRM':'待收货','COMPLETED':'已完成','CANCELLED':'已取消'}
+  return labels[phase] ?? phase
+}
+
+export function matches(t:TaskSummary,group:string): boolean {
+  if (group === '邀请') return t.invited === true
+  if (group === '我发布') return t.role === 'PUBLISHER'
+  if (group === '我参与') return t.role === 'HELPER'
+  if (group === '待处理') return !!t.invited || (t.role === 'PUBLISHER' &&
+    ['CHOOSING','PREVIEW','PENDING_CONFIRM'].includes(t.phase)) || (t.role === 'HELPER' && t.phase === 'ACCEPTED')
+  if (group === '进行中') return ['OPEN','CHOOSING','PREVIEW','ACCEPTED','PENDING_CONFIRM'].includes(t.phase)
+  if (group === '已结束') return ['COMPLETED','CANCELLED'].includes(t.phase)
+  return true
 }

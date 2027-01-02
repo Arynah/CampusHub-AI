@@ -33,6 +33,7 @@ export class CampusApi {
       if (state !== 'more') return state
     }
   }
+  trace: string = ''
   private active?: http.HttpRequest
   cancel(): void { this.active?.destroy(); this.active = undefined }
   async review(token: string, body: Review): Promise<void> {
@@ -72,7 +73,7 @@ export class CampusApi {
       const options: http.HttpRequestOptions = {
         method: body ? http.RequestMethod.POST : http.RequestMethod.GET,
         header: headers,
-        connectTimeout: 5000, readTimeout: 12000, usingCache: false, expectDataType: http.HttpDataType.STRING
+        connectTimeout: 5000, readTimeout: path.endsWith('/turn') ? 22000 : 12000, usingCache: false, expectDataType: http.HttpDataType.STRING
       }
       if (body) options.extraData = body
       let response: http.HttpResponse
@@ -83,7 +84,9 @@ export class CampusApi {
       }
       const text = response.result as string
       if (response.responseCode === 401) throw new Error('HTTP 401 · 请重新登录或核对账号密码')
-      return decode(response.responseCode, text)
+      const envelope = decode(response.responseCode, text)
+      this.trace = envelope.traceId?.slice(-8) ?? ''
+      return envelope
     } finally {
       if (this.active === req) req.destroy()
       this.active = undefined

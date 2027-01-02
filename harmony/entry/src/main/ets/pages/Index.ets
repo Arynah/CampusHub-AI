@@ -2,7 +2,7 @@ import { webview } from '@kit.ArkWeb'
 import { WorkflowPanel } from './WorkflowPanel'
 import { Assistant } from './Assistant'
 import { CampusApi, DEFAULT_HOST } from '../services/CampusApi'
-import { Account, Registration, Session, TaskSummary } from '../services/Contract'
+import { taskLabel, Account, Registration, Session, TaskSummary } from '../services/Contract'
 import { FakeCampusApi } from '../services/FakeCampusApi'
 
 const INK: string = '#152F39'
@@ -40,6 +40,7 @@ struct Index {
   @State nameLabel: string = ''
   @State target: string = ''
   @State tab: number = 0
+  @State invites: number = 0
   @State tasks: TaskSummary[] = []
   private sessionHost: string = DEFAULT_HOST
   private sessionToken: string = ''
@@ -61,6 +62,7 @@ struct Index {
     this.college = ''
     this.campus = ''
     this.target = ''
+    this.invites = 0
     this.tasks = []
     this.tab = 0
     this.preview = false
@@ -222,21 +224,23 @@ struct Index {
       Button('助手').backgroundColor(this.tab === 2 ? TEAL : Color.Transparent)
         .fontColor(this.tab === 2 ? Color.White : MUTED).onClick(() => { this.tab = 2 })
       Button('广场').backgroundColor(this.tab === 0 ? TEAL : Color.Transparent)
-        .fontColor(this.tab === 0 ? Color.White : MUTED).onClick(() => { this.tab = 0 })
-      Button('协作').backgroundColor(this.tab === 3 ? TEAL : Color.Transparent)
+        .fontColor(this.tab === 0 ? Color.White : MUTED).onClick(() => { this.tab = 0; if (!this.preview && !this.busy) this.run('refresh') })
+      Button(this.invites ? '协作·'+this.invites : '协作').padding({left:10,right:10}).backgroundColor(this.tab === 3 ? TEAL : Color.Transparent)
         .fontColor(this.tab === 3 ? Color.White : MUTED).onClick(() => { this.tab = 3 })
       Button('个人').backgroundColor(this.tab === 1 ? TEAL : Color.Transparent)
         .fontColor(this.tab === 1 ? Color.White : MUTED).onClick(() => { this.tab = 1 })
       Button('退出').backgroundColor(Color.Transparent).fontColor(MUTED)
         .onClick(() => { this.reset() })
     }.width('100%')
-    Assistant({ preview: this.preview, token: this.sessionToken, host: this.sessionHost,
+    Assistant({ account:this.userId, preview: this.preview, token: this.sessionToken, host: this.sessionHost,
       onPublished: (id: number, title: string) => {
         const row: TaskSummary = { taskId: id, title: title, phase: 'OPEN' }
         this.tasks = [row].concat(this.tasks.filter((item: TaskSummary) => item.taskId !== id))
       }, logout: () => { this.reset() } })
       .visibility(this.tab === 2 ? Visibility.Visible : Visibility.None)
-    WorkflowPanel({tab:$tab,wide:this.wide,account:this.userId,expired:() => { this.reset(); this.problem = '登录已过期，请重新登录' },target:$target,preview:this.preview,host:this.sessionHost,token:this.sessionToken,
+    WorkflowPanel({invites:$invites,tab:$tab,wide:this.wide,account:this.userId,
+      removePublic:(id:number) => { this.tasks = this.tasks.filter((item:TaskSummary) => item.taskId !== id) },
+      expired:() => { this.reset(); this.problem = '登录已过期，请重新登录' },target:$target,preview:this.preview,host:this.sessionHost,token:this.sessionToken,
       logout:() => { this.reset() }}).visibility(this.tab === 3 ? Visibility.Visible : Visibility.None)
     if (this.tab === 1) {
       Column({ space: 12 }) {
@@ -266,7 +270,14 @@ struct Index {
       ForEach(this.tasks, (task: TaskSummary) => {
         Column({ space: 10 }) {
           Text(task.title).fontSize(18).fontWeight(FontWeight.Medium).fontColor(INK)
-          Text('任务 #' + task.taskId + '   ·   ' + task.phase).fontColor(MUTED).fontSize(13)
+          Text('任务 #' + task.taskId + '   ·   ' + taskLabel(task.phase)).fontColor(MUTED).fontSize(13)
+          if (this.preview ? task.taskId === 81 : this.v1) {
+            Button('查看详情').fontColor(TEAL).backgroundColor(Color.Transparent)
+              .onClick(() => {
+                if (this.preview) this.tab = 3
+                else AppStorage.setOrCreate('requestedTask',String(task.taskId))
+              })
+          }
         }.alignItems(HorizontalAlign.Start).width('100%').padding(20)
           .borderRadius(18).backgroundColor(Color.White)
       }, (task: TaskSummary) => JSON.stringify(task))

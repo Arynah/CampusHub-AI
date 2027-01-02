@@ -37,6 +37,7 @@ export function allowed(t: Snapshot, op: string): boolean {
       (op === 'CONFIRM_DONE' && t.role === 'PUBLISHER' && t.phase === 'PENDING_CONFIRM'))
   }
   if (t.role === 'PUBLISHER') {
+    if (op === 'CANCEL') return ['OPEN','CHOOSING'].includes(t.phase)
     return (op === 'INVITE' && t.phase === 'OPEN') || (op === 'SELECT' && t.phase === 'CHOOSING') ||
       (t.phase === 'PREVIEW' && (op === 'BACK' || op === 'CONFIRM_ORDER'))
   }
@@ -79,6 +80,7 @@ export class DemoFlow {
       [this.invited ? 'RESPOND' : 'APPLY']) : phase === 'ACCEPTED' && !owner ? ['FINISH'] :
       phase === 'PENDING_CONFIRM' && owner ? ['CONFIRM_DONE'] : !owner ? [] :
       phase === 'CHOOSING' ? ['SELECT'] : phase === 'PREVIEW' ? ['BACK','CONFIRM_ORDER'] : []
+    if (owner && ['OPEN','CHOOSING'].includes(phase)) actions.push('CANCEL')
     const candidates: Candidate[] = []
     if (owner && this.candidate) candidates.push({helperId: 2,nickname:'演示同学'})
     return {taskId:81,title:'北门驿站代取两件快递',fields:f,role:owner?'PUBLISHER':'HELPER',
@@ -91,7 +93,11 @@ export class DemoFlow {
     const t = this.view(owner)
     if (JSON.stringify(actionFor(t,a.action,a.helperId,a.accepted)) !== JSON.stringify(a))
       throw new Error('旧卡已失效')
-    if (a.action === 'INVITE') {
+    if (a.action === 'CANCEL') {
+      this.phase = 'CANCELLED'
+      this.invited = false
+      this.candidate = false
+    } else if (a.action === 'INVITE') {
       if (a.helperId !== 2) throw new Error('模拟接单人编号为 2')
       this.invited = true
     } else if (a.action === 'RESPOND' || a.action === 'APPLY') {

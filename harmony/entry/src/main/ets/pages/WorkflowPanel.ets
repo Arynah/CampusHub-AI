@@ -2,7 +2,7 @@ import { Handoff } from './Handoff'
 import { common } from '@kit.AbilityKit'
 import { LiveConnection } from '../services/LiveConnection'
 import { LocalStore } from '../services/LocalStore'
-import { TaskSummary } from '../services/Contract'
+import { taskLabel, matches, TaskSummary } from '../services/Contract'
 import { Message, messages } from '../services/Events'
 import { safeInput } from '../services/Draft'
 import { Chat } from './Chat'
@@ -17,6 +17,60 @@ export struct WorkflowPanel {
   @StorageProp('requestedTask') @Watch('openRequested') requested: string = ''
   @Prop wide: boolean = false
   @Link tab: number
+  @Link invites: number
+  removePublic: (id:number) => void = () => {}
+  @State filter: string = '全部'
+  @State expanded: boolean = true
+  @State cancelling: string = ''
+  @State history: string[] = []
+  @State showHistory: boolean = false
+  @State partial: boolean = false
+  @State sorting: boolean = false
+  private classifier?: CampusApi
+
+  private updateList(rows:TaskSummary[]): void {
+    this.mine = rows.slice()
+    this.invites = rows.filter((row:TaskSummary) => row.invited === true).length
+  }
+
+  private async classify(rows:TaskSummary[]): Promise<void> {
+    this.classifier?.cancel()
+    const api = new CampusApi(this.host)
+    this.classifier = api
+    this.partial = false
+    this.sorting = true
+    try {
+      for (const row of rows) {
+        if (row.role) continue
+        if (api !== this.classifier || this.closed) return
+        try {
+          const t = verify(await api.workflow(this.token,row.taskId),row.taskId)
+          if (api !== this.classifier || this.closed) return
+          row.version = t.version
+          row.phase = t.phase
+          row.role = t.role
+          row.invited = allowed(t,'RESPOND')
+        } catch (e) {
+          if (api !== this.classifier || this.closed) return
+          const msg = (e as Error).message
+          if (msg.startsWith('HTTP 401')) { this.expired(); return }
+          this.partial = true
+          if (!/^HTTP (403|404)/.test(msg)) break
+          row.role = 'UNKNOWN'
+        }
+      }
+    } finally {
+      if (api === this.classifier && !this.closed) {
+        this.partial = this.partial || rows.some((row:TaskSummary) => row.role === 'UNKNOWN')
+        this.sorting = false
+        this.updateList(rows)
+      }
+    }
+  }
+
+  private filtered(): TaskSummary[] {
+    return this.mine.filter((row:TaskSummary) => matches(row,this.filter))
+  }
   @State privatePage: boolean = false
   @State pendingKey: string = ''
   @State lookupFailed: boolean = false
@@ -33,7 +87,9 @@ export struct WorkflowPanel {
 
   private display(t: Snapshot): void {
     if (!handoffRole(t,this.account) || this.task?.taskId !== t.taskId) this.privatePage = false
+    if (this.task?.card.cardId !== t.card.cardId) this.cancelling = ''
     this.task = t
+    if (t.phase !== 'OPEN') this.removePublic(t.taskId)
     if (!this.preview && canReview(t,this.account) && !this.reviewed.includes(this.reviewKey(t))) {
       this.checkReview(t)
     }
@@ -65,13 +121,14 @@ export struct WorkflowPanel {
   @State eventId: string = ''
   private openRequested(): void {
     if (!this.requested || this.preview || this.closed) return
+    const id = this.requested
     this.tab = 3
+    AppStorage.setOrCreate('requestedTask','')
     if (this.busy || this.retry || this.sending) {
       this.note = '请先处理当前操作，再打开任务'
       return
     }
-    this.choose(this.requested)
-    AppStorage.setOrCreate('requestedTask','')
+    this.choose(id)
     this.run()
   }
 
@@ -183,6 +240,9 @@ export struct WorkflowPanel {
     else {
       this.privatePage = false
       this.live?.stop()
+      this.classifier?.cancel()
+      this.classifier = undefined
+      this.sorting = false
       this.reader?.cancel()
       this.sender?.cancel()
       this.sending = false
@@ -201,8 +261,20 @@ export struct WorkflowPanel {
     this.reader = api
     const mine = await api.mine(this.token)
     if (g !== this.generation || serial !== this.readSerial) throw new Error('同步已中断')
-    this.mine = mine
+    const cache = new Map<number,TaskSummary>()
+    this.mine.forEach((item:TaskSummary) => cache.set(item.taskId,item))
+    for (const row of mine) {
+      const last = cache.get(row.taskId)
+      if (last && row.version && last.version === row.version && last.phase === row.phase) {
+        row.role = last.role
+        row.invited = last.invited
+      }
+    }
+    this.updateList(mine)
+    this.classify(mine).catch(() => { if (!this.closed) this.partial = true })
     this.syncTime = new Date().toLocaleTimeString()
+    const record = this.syncTime + ' · ' + mine.length + ' 项' + (api.trace ? ' · 请求尾号 ' + api.trace : '')
+    this.history = [record].concat(this.history).slice(0,5)
     const id = this.task?.taskId
     if (!id) return
     if (this.busy || this.sending) throw new Error('操作中')
@@ -237,6 +309,8 @@ export struct WorkflowPanel {
     this.lookupId++
     this.lookup?.cancel()
     this.pendingKey = ''
+    this.cancelling = ''
+    this.expanded = !value
     this.target = value
     this.task = undefined
     this.rows = []
@@ -294,6 +368,8 @@ export struct WorkflowPanel {
     this.lookup?.cancel()
     this.generation++
     this.live?.stop()
+    this.classifier?.cancel()
+    this.classifier = undefined
     this.store?.clear()
     this.reader?.cancel()
     this.sender?.cancel()
@@ -311,6 +387,8 @@ export struct WorkflowPanel {
     }
     this.generation++
     this.reader?.cancel()
+    this.cancelling = ''
+    this.expanded = false
     this.busy = true
     this.note = ''
     let body = this.retry
@@ -320,7 +398,7 @@ export struct WorkflowPanel {
         if (!this.task || this.task.taskId !== id) throw new Error('请重新读取任务')
         const a = actionFor(this.task,op,helper,accepted)
         if (this.preview) {
-          this.task = this.demo.run(this.owner,a)
+          this.display(this.demo.run(this.owner,a))
           return
         }
         body = JSON.stringify(a)
@@ -356,11 +434,12 @@ export struct WorkflowPanel {
       this.retry = uncertain ? body : ''
       this.note = uncertain ? '结果未知，重试将使用原请求编号' : msg
       if (msg.startsWith('HTTP 4')) this.task = undefined
+      if (msg.startsWith('HTTP 404') && !body) this.note = '任务已不可用或不支持协作，请刷新广场'
       if (msg.startsWith('HTTP 401')) this.logout()
     } finally {
       if (!this.closed) {
         this.busy = false
-        if (!this.preview && this.task && this.readable(this.task)) {
+        if (!this.preview && this.task && !this.retry && (body || this.readable(this.task))) {
           this.refresh().catch((err: Error) => {
             if (this.closed) return
             if (err.message.startsWith('HTTP 401')) this.expired()
@@ -378,19 +457,42 @@ export struct WorkflowPanel {
         Button(this.owner ? '切换到接单人 #2' : '切换到发布人').onClick(() => {
           this.scores = [0,0,0,0]
           this.comment = ''
+          this.cancelling = ''
           this.owner = !this.owner
           this.task = this.demo.view(this.owner)
           this.note = ''
         })
       } else {
         Text(this.status + '  ' + this.syncTime + (this.eventId ? ' · 事件 ' + this.eventId : '')).fontColor('#006D64')
-        ForEach(this.mine,(item:TaskSummary) => {
-          Button('#'+item.taskId+' '+item.title).enabled(!this.busy && !this.retry && !this.sending)
-            .onClick(() => { this.choose(String(item.taskId)); this.run() })
-        },(item:TaskSummary) => JSON.stringify(item))
+        Button(this.showHistory ? '收起同步记录' : '最近同步记录').onClick(() => { this.showHistory = !this.showHistory })
+        if (this.showHistory) {
+          ForEach(this.history,(line:string) => { Text(line).fontSize(13) },(line:string,i:number) => i + line)
+        }
+        if (this.invites) {
+          Button('有 ' + this.invites + ' 条邀请待响应').backgroundColor('#006D64')
+            .onClick(() => { this.filter = '邀请'; this.expanded = true })
+        }
+        if (this.task) {
+          Button(this.expanded ? '收起任务列表' : '展开我的任务').onClick(() => { this.expanded = !this.expanded })
+        }
+        if (this.expanded || !this.task) {
+          Flex({wrap:FlexWrap.Wrap}) {
+            ForEach(['全部','邀请','我发布','我参与','待处理','进行中','已结束'],(label:string) => {
+              Button(label).fontSize(14).margin(3).backgroundColor(this.filter === label ? '#006D64' : '#526976')
+                .onClick(() => { this.filter = label })
+            })
+          }
+          if (this.sorting) { Text('正在核对角色和邀请…') }
+          else if (this.partial) { Text('部分任务暂时无法分类，可在全部中查看') }
+          else if (!this.filtered().length) { Text('此分类暂无任务') }
+          ForEach(this.filtered(),(item:TaskSummary) => {
+            Button('#'+item.taskId+' · '+(item.invited ? '待响应' : taskLabel(item.phase))+' · '+item.title).enabled(!this.busy && !this.retry && !this.sending)
+              .onClick(() => { this.choose(String(item.taskId)); this.run() })
+          },(item:TaskSummary) => JSON.stringify(item))
+        }
         Row() {
           TextInput({text:this.target,placeholder:'任务编号'}).type(InputType.Number).layoutWeight(1)
-            .onChange((s:string) => { this.choose(s) })
+            .onChange((s:string) => { if (s !== this.target) this.choose(s) })
           Button('读取 / 刷新').onClick(() => { this.run() })
         }.enabled(!this.busy && !this.retry && !this.sending)
       }
@@ -418,6 +520,17 @@ export struct WorkflowPanel {
             Button('确认已收到并完成订单').onClick(() => { this.run('CONFIRM_DONE') })
           }
           this.evaluation()
+          if (allowed(this.task,'CANCEL')) {
+            if (this.cancelling === this.task.card.cardId) {
+              Text('取消任务 #' + this.task.taskId + ' 后无法继续招募，确定取消？').fontColor('#963B21')
+              Button('保留任务').onClick(() => { this.cancelling = '' })
+              Button('确认取消任务').backgroundColor('#963B21').onClick(() => {
+                if (this.cancelling === this.task?.card.cardId) this.run('CANCEL')
+              })
+            } else {
+              Button('取消任务').backgroundColor('#963B21').onClick(() => { this.cancelling = this.task?.card.cardId ?? '' })
+            }
+          }
           if (allowed(this.task,'INVITE')) {
             TextInput({text:this.helper,placeholder:'接单人用户 ID'}).type(InputType.Number)
               .onChange((s:string) => { this.helper = s })

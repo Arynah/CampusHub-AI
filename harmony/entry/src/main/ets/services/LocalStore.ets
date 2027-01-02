@@ -10,6 +10,15 @@ export class LocalStore {
     this.key = host + '/' + account
     this.prefs = preferences.getPreferencesSync(context,{name:'campus_sync'})
   }
+  lastDraft(): number {
+    const id = this.prefs.getSync('draft/'+this.key,0) as number
+    return Number.isSafeInteger(id) && id > 0 ? id : 0
+  }
+  rememberDraft(id:number): void {
+    if (id > 0) this.prefs.putSync('draft/'+this.key,id)
+    else this.prefs.deleteSync('draft/'+this.key)
+    this.prefs.flush().catch(() => {})
+  }
   cursor(): string {
     try {
       return this.prefs.getSync(this.key,'') as string

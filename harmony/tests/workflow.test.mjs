@@ -111,3 +111,18 @@ test('pending review lookup requires complete pages before marking reviewed',()=
   assert.throws(()=>pendingResult({...first,records:[]},1,1))
   assert.throws(()=>pendingResult(first,2,2))
 })
+
+test('only publisher may cancel advertised pre-order tasks',()=>{
+  for(const apply of [false,true]){
+    const d=new DemoFlow()
+    if(apply)d.run(false,actionFor(d.view(false),'APPLY'))
+    const current=d.view(true)
+    assert.throws(()=>actionFor({...current,role:'HELPER'},'CANCEL'))
+    assert.throws(()=>actionFor({...current,card:{...current.card,actions:[]}},'CANCEL'))
+    const command=actionFor(current,'CANCEL')
+    const result=verify(d.run(true,command),81)
+    assert.equal(result.phase,'CANCELLED')
+    assert.throws(()=>d.run(true,command))
+    assert.throws(()=>actionFor(result,'CANCEL'))
+  }
+})

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {Editor, simulate, validate, safeInput, fen, deadline, localTime} from '../entry/src/main/ets/services/Draft.ts'
+import {restoreDraft, modeLabel, fieldChanges, Editor, simulate, validate, safeInput, fen, deadline, localTime} from '../entry/src/main/ets/services/Draft.ts'
 import {decode} from '../entry/src/main/ets/services/Contract.ts'
 const sample=name=>JSON.parse(readFileSync(new URL('../../shared/contracts/v1/examples/'+name+'.json',import.meta.url)))
 const first=sample('DRAFT').data
@@ -67,4 +67,13 @@ test('reject values beyond server limits', () => {
   assert.throws(() => editor.diff(first.fields))
   assert.throws(() => fen('0.00'))
   assert.throws(() => deadline(localTime(new Date(Date.now() + 367 * 86400000).toISOString())))
+})
+
+test('restore only matching active drafts and identify edits',()=>{
+  assert.equal(restoreDraft(first,first.draftId).version,first.version)
+  assert.throws(()=>restoreDraft(first,first.draftId+1))
+  assert.equal(restoreDraft({phase:'CANCELLED',draftId:first.draftId,version:3},first.draftId),undefined)
+  assert.match(fieldChanges(ready,ready,{rewardFen:ready.fields.rewardFen}),/手填.*报酬/)
+  assert.match(modeLabel({...first,mode:'cloud',fallbackReason:null}),/云端/)
+  assert.match(modeLabel({...first,mode:'cloud',fallbackReason:'NO_KEY'}),/降级/)
 })
