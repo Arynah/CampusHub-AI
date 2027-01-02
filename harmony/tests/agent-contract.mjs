@@ -45,3 +45,21 @@ test('first turn accepts structured form without model', async () => {
   assert.equal(ready.snapshot.fields.rewardFen, 1000)
   assert.equal(ready.snapshot.card.kind, 'PUBLISH_PREVIEW')
 })
+
+test('REL-02 conflicting edits require explicit confirmation even for unchanged values',async()=>{
+  const ready=await next(null,{patch:{...form().diff(new Fields()),subType:'EXPRESS'}})
+  const held=await next(ready,{text:'交接点先等等，改成三件'})
+  const d=held.snapshot
+  assert.equal(d.phase,'DRAFT')
+  assert.equal(d.fields.packageCount,3)
+  assert.deepEqual(d.conflicts,['location'])
+  assert.throws(()=>command(d,d,'PUBLISH'))
+  assert.throws(()=>validate({...ready.snapshot,conflicts:['location']}))
+  const editor=new Editor(d.fields)
+  assert.deepEqual(editor.diff(d.fields),{})
+  const patch=editor.diff(d.fields,'location')
+  assert.deepEqual(patch,{location:'图书馆门口'})
+  const updated=await next(held,{patch})
+  assert.equal(updated.snapshot.phase,'READY')
+  assert.throws(()=>command(updated.snapshot,ready.snapshot,'PUBLISH'))
+})

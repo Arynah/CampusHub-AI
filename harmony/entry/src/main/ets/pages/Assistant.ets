@@ -152,7 +152,13 @@ export struct Assistant {
     }
   }
 
-  private async send(): Promise<void> {
+  private fieldName(field: string): string {
+    const labels: Record<string,string> = { 'expressStation':'取件站','location':'公开交接点',
+      'packageCount':'件数','rewardFen':'报酬','deadline':'最晚送达时间' }
+    return labels[field]
+  }
+
+  private async send(confirm: string = ''): Promise<void> {
     if (this.busy || this.processing || this.retry) return
     const n = ++this.serial
     const before = this.draft
@@ -161,7 +167,10 @@ export struct Assistant {
     this.info = ''
     try {
       if (this.form) {
-        const p = this.edit.diff(before?.fields ?? new Fields())
+        if (confirm && before && JSON.stringify(this.edit.diff(before.fields)) !== '{}') {
+          throw new Error('请先保存或撤销未提交的修改')
+        }
+        const p = this.edit.diff(before?.fields ?? new Fields(),confirm)
         if (JSON.stringify(p) === '{}') {
           this.dirty = false
           this.info = '没有变化'
@@ -212,7 +221,7 @@ export struct Assistant {
       this.dirty = false
       this.history = this.history.concat([this.form ? '已保存表单修改' : (turn.text ?? '')]).slice(-4)
       if (!this.form) this.text = ''
-      this.form = !!next.fallbackReason
+      this.form = !!next.fallbackReason || !!next.conflicts?.length
       if (next.fallbackReason) this.info = '智能提取已降级，草稿已保留，请手动核对'
     } catch (err) {
       if (this.serial !== n) return
@@ -230,7 +239,7 @@ export struct Assistant {
   input(label: string, value: string, update: (v: string) => void) {
     Text(label).fontSize(13).fontColor('#516971').width('100%')
     TextInput({ text: value, placeholder: label }).fontColor(DARK).backgroundColor('#EFF5F3')
-      .borderRadius(10).enabled(!this.busy).onChange((s: string) => { update(s); this.dirty = true })
+      .borderRadius(10).enabled(!this.busy).onChange((s: string) => { if (s !== value) { update(s); this.dirty = true } })
   }
 
   build() {
@@ -325,6 +334,15 @@ export struct Assistant {
         this.input('公开交接点', this.edit.location, (s: string) => { this.edit.location = s })
         this.input('最晚送达 · 北京时间 YYYY-MM-DD HH:mm', this.edit.time, (s: string) => { this.edit.time = s })
         this.input('报酬（元）', this.edit.reward, (s: string) => { this.edit.reward = s })
+        if (this.draft && this.draft.conflicts?.length) {
+          Text('若保留原值，请逐项确认。修改其他值后请先保存。').fontColor(DARK)
+          ForEach(this.draft.conflicts,(field:string) => {
+            if (['expressStation','location','packageCount','rewardFen','deadline'].includes(field)) {
+              Button('确认当前' + this.fieldName(field)).enabled(!this.busy)
+                .onClick(() => { this.send(field) })
+            }
+          })
+        }
         Button('撤销本次编辑').fontColor(GREEN).backgroundColor(Color.Transparent).enabled(!this.busy)
           .onClick(() => { this.edit = new Editor(this.draft?.fields ?? new Fields()); this.dirty = false; this.info = '' })
       } else {

@@ -29,6 +29,7 @@ export interface Draft {
   version: number
   fields: Fields
   missing: string[]
+  conflicts?: string[]
   phase: string
   mode: string
   fallbackReason?: string | null
@@ -82,7 +83,7 @@ export class Editor {
     this.time = localTime(f.deadline)
     this.reward = f.rewardFen === null ? '' : (f.rewardFen / 100).toFixed(2)
   }
-  diff(f: Fields): Patch {
+  diff(f: Fields, confirm: string = ''): Patch {
     const p: Patch = {}
     safeInput(this.station)
     safeInput(this.location)
@@ -94,6 +95,11 @@ export class Editor {
     if (this.time.trim() !== localTime(f.deadline)) p.deadline = deadline(this.time.trim())
     const amount = fen(this.reward.trim())
     if (amount !== f.rewardFen) p.rewardFen = amount
+    if (confirm === 'expressStation') p.expressStation = this.station.trim() || null
+    if (confirm === 'location') p.location = this.location.trim() || null
+    if (confirm === 'packageCount') p.packageCount = count
+    if (confirm === 'rewardFen') p.rewardFen = amount
+    if (confirm === 'deadline' && p.deadline === undefined) p.deadline = f.deadline
     return p
   }
 }
@@ -106,6 +112,8 @@ export function validate(d: Draft, previous?: Draft): Draft {
       (d.phase === 'READY' && d.card.kind === 'PUBLISH_PREVIEW' && d.missing.length === 0))) {
     throw new Error('草稿格式不支持，请保留输入并联系服务端')
   }
+  if (d.conflicts !== undefined && (!Array.isArray(d.conflicts) ||
+    (d.conflicts.length > 0 && d.phase === 'READY'))) throw new Error('仍有冲突，无法发布')
   const f = d.fields
   const pending = d.phase === 'DRAFT' && d.missing.includes('subType') && f.subType === null &&
     (f.category === undefined || f.category === null || f.category === 'ERRAND')
