@@ -145,3 +145,29 @@ export function reviewFor(t: Snapshot, user: number, scores: number[], content: 
   return {orderId:t.orderId!,star:scores[0],punctualScore:scores[1],communicationScore:scores[2],
     completionScore:scores[3],content:content.trim()}
 }
+
+export function handoffRole(t: Snapshot, user: number): string {
+  if (t.phase !== 'ACCEPTED' || !positive(t.orderId) || !positive(t.selectedHelperId) || !positive(user)) return ''
+  if (t.role === 'PUBLISHER' && t.selectedHelperId !== user) return 'share'
+  return t.role === 'HELPER' && t.selectedHelperId === user ? 'read' : ''
+}
+
+interface PendingOrder {
+  orderId: number
+}
+
+export interface PendingPage {
+  page: number
+  size: number
+  total: number
+  records: PendingOrder[]
+}
+
+export function pendingResult(data: PendingPage, orderId: number, page: number): string {
+  if (!data || data.page !== page || !positive(data.size) || !Number.isSafeInteger(data.total) ||
+    data.total < 0 || !Array.isArray(data.records) ||
+    data.records.length !== Math.min(data.size, data.total - (page-1)*data.size) ||
+    data.records.some((r:PendingOrder) => !r || !positive(r.orderId))) throw new Error('待评价列表异常')
+  if (data.records.some((r:PendingOrder) => r.orderId === orderId)) return 'pending'
+  return page*data.size >= data.total ? 'reviewed' : 'more'
+}

@@ -14,7 +14,7 @@ const db=require('./src/config/db')
 const { start }=require('./src/index')
 const creds=require('dotenv').parse(readFileSync(new URL('../../backend/.env.smoke',import.meta.url)))
 const hook=registerHooks({resolve(name,context,next){return next(name==='./Draft'?'./Draft.ts':name,context)}})
-const {verify,actionFor,reviewFor}=await import('../entry/src/main/ets/services/Workflow.ts')
+const {verify,actionFor,reviewFor,pendingResult,handoffRole}=await import('../entry/src/main/ets/services/Workflow.ts')
 hook.deregister()
 let server
 async function call(path,user,body,status=200,key=randomUUID()){
@@ -29,6 +29,7 @@ async function call(path,user,body,status=200,key=randomUUID()){
   if(path.endsWith('/actions') && result.data?.phase==='OPEN') console.log('publish trace',result.traceId)
   return result.data
 }
+const login=(id,password)=>call('/auth/login',null,{studentId:id,password})
 async function run(p,h,phrase){
   const turn=(body)=>call('/v1/drafts/turn',p,body)
   const first=validate(await turn({version:0,text:phrase}))
@@ -52,13 +53,39 @@ async function run(p,h,phrase){
   await act(h,'APPLY')
   assert.equal((await act(p,'SELECT',h.userId)).orderId,null)
   const order=await act(p,'CONFIRM_ORDER',h.userId)
+  const handoff=url+'/handoff'
+  const x=await login('990000003',creds.X)
+  assert.equal(handoffRole(order,p.userId),'share')
+  assert.equal(handoffRole(await get(h),h.userId),'read')
+  await call(handoff,h,undefined,404)
+  await call(handoff,h,{pickupCode:randomUUID()},403)
+  for(const pickupCode of [randomUUID(),randomUUID()]){
+    const shareKey=randomUUID()
+    for(let i=0;i<2;i++)assert.ok((await call(handoff,p,{pickupCode},200,shareKey)).shared)
+    assert.ok((await call(handoff,h)).pickupCode===pickupCode)
+    await call(handoff,x,undefined,403)
+    await call(handoff,p,undefined,403)
+    assert.ok(!JSON.stringify(await get(h)).includes(pickupCode))
+  }
   const msg=await call(url+'/messages',h,{text:'已在体育馆门口等候'})
   assert.deepEqual(messages(t.taskId,(await call(url+'/messages',p)).items).map(m=>m.id),[msg.id])
   assert.equal((await act(h,'FINISH')).phase,'PENDING_CONFIRM')
+  await call(handoff,h,undefined,403)
   assert.equal((await act(p,'CONFIRM_DONE')).phase,'COMPLETED')
+  await call(handoff,h,undefined,403)
+  const state=async (u,relogin=false)=>{
+    const fresh=!relogin?u:u.userId===1?await login('990000001',creds.P):await login('990000002',creds.H)
+    for(let page=1;;page++){
+      const list=await call('/orders/pending-review?page='+page+'&size=50',fresh)
+      const result=pendingResult(list,order.orderId,page)
+      if(result!=='more')return result
+    }
+  }
   for(const u of [p,h]){
+    assert.equal(await state(u),'pending')
     const review=reviewFor(await get(u),u.userId,[4,4,4,4],'按时完成')
     await call('/reviews',u,review,201)
+    assert.equal(await state(u,true),'reviewed')
     await call('/reviews',u,review,409)
   }
   console.log('P/H/task/order',p.userId,h.userId,t.taskId,order.orderId)
@@ -68,7 +95,6 @@ try{
   const counts=async()=> (await db.query('SELECT DATABASE() AS name,(SELECT COUNT(*) FROM task) AS tasks,(SELECT COUNT(*) FROM order_table) AS orders,(SELECT COUNT(*) FROM review) AS reviews'))[0]
   const before=await counts()
   assert.equal(before.name,'campushub_ai_v3_test')
-  const login=(id,password)=>call('/auth/login',null,{studentId:id,password})
   const p=await login('990000001',creds.P),h=await login('990000002',creds.H)
   await run(p,h,'排练走不开，可以顺路去西门驿站帮忙拿两件快递吗')
   await run(h,p,'能把快递送来体育馆门口吗，西门驿站有两件')

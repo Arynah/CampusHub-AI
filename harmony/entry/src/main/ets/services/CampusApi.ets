@@ -1,12 +1,38 @@
 import { Message, Thread, messages } from './Events'
-import { Review, Snapshot } from './Workflow'
+import { Review, Snapshot, PendingPage, pendingResult } from './Workflow'
 import { Draft, DraftSnapshot, TaskView } from './Draft'
 import { http } from '@kit.NetworkKit'
 import { Envelope, Account, Registration, Session, TaskSummary, decode, sessionOf, summaries } from './Contract'
 
 export const DEFAULT_HOST: string = 'http://127.0.0.1:13100'
 
+interface HandoffData {
+  shared?: boolean
+  pickupCode?: string
+}
+interface HandoffInput {
+  pickupCode: string
+}
+
 export class CampusApi {
+  async share(token:string,id:number,code:string,key:string): Promise<void> {
+    const input: HandoffInput = {pickupCode:code}
+    const res = await this.request('/api/v1/tasks/'+id+'/handoff',token,JSON.stringify(input),key)
+    if ((res.data as Object as HandoffData).shared !== true) throw new Error('分享未确认')
+  }
+  async pickup(token:string,id:number): Promise<string> {
+    const res = await this.request('/api/v1/tasks/'+id+'/handoff',token)
+    const code = (res.data as Object as HandoffData).pickupCode
+    if (typeof code !== 'string' || !code.trim() || code.length > 50) throw new Error('交接信息无效')
+    return code
+  }
+  async reviewStatus(token:string,orderId:number): Promise<string> {
+    for (let page = 1; ; page++) {
+      const res = await this.request('/api/orders/pending-review?page='+page+'&size=50',token)
+      const state = pendingResult(res.data as Object as PendingPage,orderId,page)
+      if (state !== 'more') return state
+    }
+  }
   private active?: http.HttpRequest
   cancel(): void { this.active?.destroy(); this.active = undefined }
   async review(token: string, body: Review): Promise<void> {

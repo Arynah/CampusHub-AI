@@ -41,10 +41,10 @@ node harmony/tests/release.mjs
 | R04 / T02 | DRAFT 冲突仅 PATCH，READY 才允许 PUBLISH | [逐项确认](evidence/REL-02/conflict.jpeg) 后[恢复预览](evidence/REL-02/restored.jpeg)，仍须主动发布。旧卡在 HTTP 测试返回 409。冲突 traceId d640c84e-13fa-4e01-baab-bda8ae58704f |
 | R05 / T03 | Assistant、Intent 和 release.mjs | [主动发布任务 12](evidence/REL-02/published.jpeg)。脚本复用请求键得到同一任务，重复请求未增加订单 |
 | R06–R10 / T04 | pages/WorkflowPanel.ets、services/Workflow.ts | [收到申请](evidence/REL-02/applied.jpeg) → [候选预览](evidence/REL-02/preview.jpeg) → 确认后订单 7。邀请、返回重选、拒绝和取消另由 D4 脚本与客户端测试覆盖 |
-| R05 / T05 | workflow.test.mjs、A 的 d4/d5/d6-smoke | 跨账号读写、旧入口及完结后交接码权限由接口用例验证。未实现独立取件码页面，不演示明码 |
+| R05 / T05 | workflow.test.mjs、A 的 d4/d5/d6-smoke | 跨账号读写、旧入口及完结后交接码权限由接口用例验证。后续已补独立交接页，见下方补测 |
 | R11–R12 / T06 | services/LiveConnection.ets、Events.ts、pages/Chat.ets | [后台恢复](evidence/REL-02/resume.jpeg) 后无手动刷新，重复发两次同键，均返回消息 5，只显示一次。D5 探针验证重放、重置、账号隔离；双真机物理断网未测 |
 | R01–R05 / T07 | Assistant、agent-contract.mjs | D2 断服回退、冲突卡保护通过。未接入内置模型，真实模型临场表现未验收 |
-| R13–R14 / T08 | WorkflowPanel、CampusApi.review | FINISH → CONFIRM_DONE → [双方评价](evidence/REL-02/final.jpeg)，库查任务 12 对应订单 7 一笔、评价两条。[重新登录后的已完成订单](evidence/REL-02/detail.jpeg)仍可见评分表，提交时[返回已评价提示](evidence/REL-02/duplicate.jpeg)，未重复写入 |
+| R13–R14 / T08 | WorkflowPanel、CampusApi.review | FINISH → CONFIRM_DONE → [双方评价](evidence/REL-02/final.jpeg)，库查任务 12 对应订单 7 一笔、评价两条。[重新登录后的已完成订单](evidence/REL-02/detail.jpeg)在原版仍可见评分表，提交时[返回已评价提示](evidence/REL-02/duplicate.jpeg)，未重复写入 |
 
 ## 联测结果与问题
 
@@ -54,3 +54,12 @@ node harmony/tests/release.mjs
 - 采纳 AI 提议的显式字段确认。旧值保留时简单差分发不出 PATCH，自动清除冲突又会替用户做决定。现在只确认点选字段，另有改动需先处理。回归见 agent-contract.mjs 最后一项。
 - 教师基础、迁移与新增分开记录。教师版保留账号、任务、订单及评价基础；A 负责服务、契约、规则与事务。B 用 ArkTS 迁移登录、广场与任务流程，新增卡片、双角色、同步、评价和证据。原提交 1e4005a、03dab05、c656fd4、5ffead6、f4a7530、7d3130c；本分支以 git log --oneline dddef6a..HEAD 为准。
 - [设备矩阵](TEST-02.md)和[用户测试与评审工作表](TEST-02-research.md)沿用第六天记录。平板镜像、真机、真人观察、跨组评审及真实模型盲测仍待完成，不能据此宣称全部验收通过。
+
+## 交接与重新登录补测
+
+以下结果更新了原版 T05、T08。后端与接口保持原样。最终未签名 HAP 的 SHA-256 为 7d3faf2afe2292648729f8008c41b5525ff1daf8d5b9f9ef21f7419d38aa4205。
+
+- 在真实登录模式打开协作 → 已建单且履约中的任务 → 私密交接。[发布人](evidence/handoff/share.jpeg)单独输入虚构码并分享，[已选接单人](evidence/handoff/read.jpeg)主动查看，15 秒后隐藏，可提前隐藏。返回、切后台或订单阶段改变时关闭页面。页面不把取件码写入聊天、日志或本地存储。只在受控测试环境使用，勿填真实码。
+- 订单完成后，客户端按登录账号分页查询 GET /api/orders/pending-review。[待评价](evidence/handoff/pending.jpeg)才展示表单，[已评价](evidence/handoff/reviewed.jpeg)不再显示提交按钮。查询失败显示重试入口。提交时仍处理 HTTP 409。
+- Mate 90 Pro 使用备用端口 13101 转发至 3100。修复登录后地址回退问题。任务 13、订单 8 的分享由模拟器发起，HTTP 核对虚构码一致。切换账号重装后验证接单人查看、自动隐藏、提交完成后入口关闭，发布方通过 HTTP 确认，接单端可提交评价。任务 17、订单 12 在新会话下直接显示已评价。截图未包含明码。
+- 客户端与跨端测试 40/40。release.mjs 增加未分享、越权、同键重放、替换、状态变更后拒绝和重新登录查询。调试时先修复测试脚本 GET 请求体与冗余登录导致的限流问题，最终在隔离库两轮交换角色新增 2 个任务、2 笔订单、4 条评价。未执行双真机测试。

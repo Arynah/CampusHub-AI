@@ -41,6 +41,7 @@ struct Index {
   @State target: string = ''
   @State tab: number = 0
   @State tasks: TaskSummary[] = []
+  private sessionHost: string = DEFAULT_HOST
   private sessionToken: string = ''
   private epoch: number = 0
 
@@ -50,6 +51,7 @@ struct Index {
     this.epoch++
     this.userId = 0
     this.nameLabel = ''
+    this.sessionHost = DEFAULT_HOST
     this.sessionToken = ''
     this.studentId = ''
     this.password = ''
@@ -86,7 +88,8 @@ struct Index {
     this.problem = ''
     this.info = ''
     try {
-      const api = new CampusApi(this.host)
+      const endpoint = this.userId > 0 ? this.sessionHost : this.host
+      const api = new CampusApi(endpoint)
       if (action === 'ping') {
         await api.ping()
         if (ticket === this.epoch) this.info = '服务已响应 · HTTP 200'
@@ -116,6 +119,7 @@ struct Index {
         const credentials: Account = { studentId: this.studentId, password: this.password }
         const user = await api.login(credentials)
         if (ticket !== this.epoch) return
+        this.sessionHost = endpoint
         this.enter(user)
       }
       const items = await api.tasks(this.sessionToken, this.v1)
@@ -226,13 +230,13 @@ struct Index {
       Button('退出').backgroundColor(Color.Transparent).fontColor(MUTED)
         .onClick(() => { this.reset() })
     }.width('100%')
-    Assistant({ preview: this.preview, token: this.sessionToken, host: this.host,
+    Assistant({ preview: this.preview, token: this.sessionToken, host: this.sessionHost,
       onPublished: (id: number, title: string) => {
         const row: TaskSummary = { taskId: id, title: title, phase: 'OPEN' }
         this.tasks = [row].concat(this.tasks.filter((item: TaskSummary) => item.taskId !== id))
       }, logout: () => { this.reset() } })
       .visibility(this.tab === 2 ? Visibility.Visible : Visibility.None)
-    WorkflowPanel({tab:$tab,wide:this.wide,account:this.userId,expired:() => { this.reset(); this.problem = '登录已过期，请重新登录' },target:$target,preview:this.preview,host:this.host,token:this.sessionToken,
+    WorkflowPanel({tab:$tab,wide:this.wide,account:this.userId,expired:() => { this.reset(); this.problem = '登录已过期，请重新登录' },target:$target,preview:this.preview,host:this.sessionHost,token:this.sessionToken,
       logout:() => { this.reset() }}).visibility(this.tab === 3 ? Visibility.Visible : Visibility.None)
     if (this.tab === 1) {
       Column({ space: 12 }) {
@@ -243,7 +247,7 @@ struct Index {
             .onlineImageAccess(false).width('100%').height(320)
         }
         Text('用户 ID  ' + this.userId).fontColor(TEAL)
-        Text(this.preview ? '模拟账号' : this.host).fontColor(MUTED).fontSize(14)
+        Text(this.preview ? '模拟账号' : this.sessionHost).fontColor(MUTED).fontSize(14)
       }.width('100%').padding(26).backgroundColor(Color.White).borderRadius(18)
     } else if (this.tab === 0) {
       Row() {

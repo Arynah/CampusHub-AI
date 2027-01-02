@@ -6,7 +6,7 @@ const hook = registerHooks({
     return next(specifier === './Draft' ? './Draft.ts' : specifier, context)
   }
 })
-const { DemoFlow, actionFor, verify, canReview, reviewFor, targetId } = await import('../entry/src/main/ets/services/Workflow.ts')
+const { DemoFlow, handoffRole, pendingResult, actionFor, verify, canReview, reviewFor, targetId } = await import('../entry/src/main/ets/services/Workflow.ts')
 hook.deregister()
 
 test('T04 invitation, back, reselect and one order',()=>{
@@ -88,4 +88,26 @@ test('T08 reviews require participation, scores and safe content',()=>{
 test('Want only accepts positive safe task ids',()=>{
   assert.equal(targetId('81'),81)
   for(const id of ['0','-1','1.2','81?token=x','1e3','9007199254740992']) assert.equal(targetId(id),0)
+})
+
+test('handoff is limited to active parties',()=>{
+  const d=accepted()
+  assert.equal(handoffRole(d.view(true),1),'share')
+  assert.equal(handoffRole(d.view(false),2),'read')
+  assert.equal(handoffRole(d.view(false),3),'')
+  assert.equal(handoffRole({...d.view(false),role:'VIEWER'},2),'')
+  d.run(false,actionFor(d.view(false),'FINISH'))
+  assert.equal(handoffRole(d.view(false),2),'')
+  d.run(true,actionFor(d.view(true),'CONFIRM_DONE'))
+  assert.equal(handoffRole(d.view(true),1),'')
+})
+test('pending review lookup requires complete pages before marking reviewed',()=>{
+  const first={records:[{orderId:1}],page:1,size:1,total:2}
+  const last={...first,page:2,records:[{orderId:2}]}
+  assert.equal(pendingResult(first,2,1),'more')
+  assert.equal(pendingResult(last,2,2),'pending')
+  assert.equal(pendingResult(last,3,2),'reviewed')
+  assert.equal(pendingResult({...first,total:0,records:[]},1,1),'reviewed')
+  assert.throws(()=>pendingResult({...first,records:[]},1,1))
+  assert.throws(()=>pendingResult(first,2,2))
 })

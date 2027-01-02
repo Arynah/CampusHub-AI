@@ -1,3 +1,4 @@
+import { Handoff } from './Handoff'
 import { common } from '@kit.AbilityKit'
 import { LiveConnection } from '../services/LiveConnection'
 import { LocalStore } from '../services/LocalStore'
@@ -8,7 +9,7 @@ import { Chat } from './Chat'
 import { util } from '@kit.ArkTS'
 import { CampusApi } from '../services/CampusApi'
 import { Intent, Candidate } from '../services/Draft'
-import { Snapshot, canReview, reviewFor, DemoFlow, allowed, actionFor, verify } from '../services/Workflow'
+import { Snapshot, handoffRole, canReview, reviewFor, DemoFlow, allowed, actionFor, verify } from '../services/Workflow'
 import { TaskCard } from './TaskCard'
 
 @Component
@@ -16,6 +17,47 @@ export struct WorkflowPanel {
   @StorageProp('requestedTask') @Watch('openRequested') requested: string = ''
   @Prop wide: boolean = false
   @Link tab: number
+  @State privatePage: boolean = false
+  @State pendingKey: string = ''
+  @State lookupFailed: boolean = false
+  private lookup?: CampusApi
+  private lookupId: number = 0
+
+  @Builder
+  handoffPage() {
+    if (this.task && this.privatePage && handoffRole(this.task,this.account)) {
+      Handoff({task:this.task,account:this.account,host:this.host,token:this.token,
+        back:() => { this.privatePage = false },expired:() => { this.privatePage = false; this.expired() }})
+    }
+  }
+
+  private display(t: Snapshot): void {
+    if (!handoffRole(t,this.account) || this.task?.taskId !== t.taskId) this.privatePage = false
+    this.task = t
+    if (!this.preview && canReview(t,this.account) && !this.reviewed.includes(this.reviewKey(t))) {
+      this.checkReview(t)
+    }
+  }
+
+  private async checkReview(t: Snapshot): Promise<void> {
+    const id = ++this.lookupId
+    const key = this.reviewKey(t)
+    this.lookup?.cancel()
+    this.lookup = new CampusApi(this.host)
+    this.pendingKey = ''
+    this.lookupFailed = false
+    try {
+      const state = await this.lookup.reviewStatus(this.token,t.orderId!)
+      if (this.closed || id !== this.lookupId || this.task?.orderId !== t.orderId) return
+      if (state === 'reviewed') this.reviewed = this.reviewed.concat([key])
+      else this.pendingKey = key
+    } catch (e) {
+      if (this.closed || id !== this.lookupId) return
+      if ((e as Error).message.startsWith('HTTP 401')) this.expired()
+      else this.lookupFailed = true
+    }
+  }
+
   @State scores: number[] = [0,0,0,0]
   @State comment: string = ''
   @State reviewed: string[] = []
@@ -44,6 +86,7 @@ export struct WorkflowPanel {
   private async submitReview(): Promise<void> {
     const t = this.task
     if (!t || this.busy || this.closed || this.reviewed.includes(this.reviewKey(t))) return
+    if (!this.preview && this.pendingKey !== this.reviewKey(t)) return
     this.busy = true
     this.note = ''
     const key = this.reviewKey(t)
@@ -74,6 +117,12 @@ export struct WorkflowPanel {
     if (this.task && canReview(this.task,this.actor())) {
       if (this.reviewed.includes(this.reviewKey(this.task))) {
         Text(this.preview ? '模拟评价已记录' : '已评价').fontColor('#006D64')
+      } else if (!this.preview && this.pendingKey !== this.reviewKey(this.task)) {
+        if (this.lookupFailed) {
+          Button('评价状态查询失败，重新查询').onClick(() => { if (this.task) this.checkReview(this.task) })
+        } else {
+          Text('正在核对评价状态…')
+        }
       } else {
         Text('评价本次协作').fontSize(20).fontWeight(FontWeight.Bold)
         ForEach(['总体','准时','沟通','完成度'],(label:string,i:number) => {
@@ -132,6 +181,7 @@ export struct WorkflowPanel {
     this.generation++
     if (this.active) this.live?.start()
     else {
+      this.privatePage = false
       this.live?.stop()
       this.reader?.cancel()
       this.sender?.cancel()
@@ -160,7 +210,7 @@ export struct WorkflowPanel {
     try {
       const t = verify(await api.workflow(this.token,id),id)
       if (g !== this.generation || serial !== this.readSerial) throw new Error('同步已中断')
-      this.task = t
+      this.display(t)
       detailLoaded = true
       const rows: Message[] = this.readable(t) ? await api.thread(this.token,id) : []
       if (g !== this.generation || serial !== this.readSerial) throw new Error('同步已中断')
@@ -183,6 +233,10 @@ export struct WorkflowPanel {
     this.generation++
     this.scores = [0,0,0,0]
     this.comment = ''
+    this.privatePage = false
+    this.lookupId++
+    this.lookup?.cancel()
+    this.pendingKey = ''
     this.target = value
     this.task = undefined
     this.rows = []
@@ -236,6 +290,8 @@ export struct WorkflowPanel {
   }
   aboutToDisappear(): void {
     this.closed = true
+    this.privatePage = false
+    this.lookup?.cancel()
     this.generation++
     this.live?.stop()
     this.store?.clear()
@@ -285,7 +341,7 @@ export struct WorkflowPanel {
         this.note = '旧卡已失效，请核对最新状态'
       }
       if (this.closed) return
-      this.task = verify(next,id)
+      this.display(verify(next,id))
       if (!this.readable(next)) {
         this.text = ''
         this.rows = []
@@ -347,6 +403,10 @@ export struct WorkflowPanel {
       } else if (this.task && this.task.taskId === Number(this.target)) {
         Text(this.task.role === 'PUBLISHER' ? '发布人视角' : '接单方视角').fontColor('#006D64')
         TaskCard({task:this.task})
+        if (!this.preview && handoffRole(this.task,this.account)) {
+          Button('私密交接').enabled(!this.busy && !this.sending).onClick(() => { this.privatePage = true })
+            .bindContentCover($$this.privatePage,this.handoffPage())
+        }
         if (!this.preview && this.readable(this.task)) {
           Chat({rows:this.rows,pending:this.sending || this.busy,text:$text,account:this.account,send:() => { this.send() }})
         }
